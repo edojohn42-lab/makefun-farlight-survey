@@ -65,6 +65,25 @@ export function initStormFlames(storm, seed) {
   }
 }
 
+// Flame tongues that lick ahead of the wall's face into the dark: a
+// static seeded table (render-only, like the flame blobs) — lengths,
+// thicknesses and flicker rates fixed at load, animated by time.
+const TONGUES = (() => {
+  const rng = mulberry32(0x5eed ^ 0x7096);
+  const out = [];
+  for (let i = 0; i < 16; i++) {
+    out.push({
+      y: (rng() - 0.5) * 9000,
+      len: 70 + rng() * 170,
+      thick: 13 + rng() * 22,
+      speed: 14 + rng() * 30,
+      phase: rng() * Math.PI * 2,
+      flick: 1.4 + rng() * 2.2,
+    });
+  }
+  return out;
+})();
+
 export function updateStorm(storm, dt, state) {
   storm.secondsLeft = Math.max(0, storm.secondsLeft - dt);
   storm.x = state.system.gate.x + storm.secondsLeft * storm.speed * storm.speedMult;
@@ -138,11 +157,13 @@ export function renderStorm(ctx, storm, view, time) {
       ctx.drawImage(band, wallScreenX + 26, yy - deepH, deepW, deepH);
     }
     ctx.restore();
-    const pre = ctx.createLinearGradient(wallScreenX - 90, 0, wallScreenX + 4, 0);
+    // Storm light thrown ahead of the face: nearby dark and hulls catch
+    // a warm rim long before the wall arrives.
+    const pre = ctx.createLinearGradient(wallScreenX - 170, 0, wallScreenX + 4, 0);
     pre.addColorStop(0, 'rgba(255,120,30,0)');
-    pre.addColorStop(1, 'rgba(255,140,40,0.20)');
+    pre.addColorStop(1, 'rgba(255,140,40,0.27)');
     ctx.fillStyle = pre;
-    ctx.fillRect(wallScreenX - 90, 0, 94, view.h);
+    ctx.fillRect(wallScreenX - 170, 0, 174, view.h);
     ctx.save();
     ctx.globalAlpha = 0.94;
     const tileH = band.height;
@@ -152,11 +173,44 @@ export function renderStorm(ctx, storm, view, time) {
     }
     ctx.restore();
   }
-  // Leading edge: a hot white-orange seam.
-  ctx.fillStyle = 'rgba(255,220,140,0.9)';
-  ctx.fillRect(wallScreenX - 2, 0, 4, view.h);
-  ctx.fillStyle = 'rgba(255,120,30,0.35)';
-  ctx.fillRect(wallScreenX - 10, 0, 8, view.h);
+  // Flame tongues licking ahead of the face: seeded ellipses of plasma
+  // reaching into the dark, flickering — the edge is alive, never a
+  // straight line. The seam below still marks the wall's true x.
+  for (const t of TONGUES) {
+    const ty = view.h / 2 + (((t.y + time * t.speed) % 9000) - 4500) * 0.09;
+    if (ty < -60 || ty > view.h + 60) continue;
+    const fl = 0.72 + 0.28 * Math.sin(time * t.flick + t.phase);
+    const len = t.len * fl;
+    ctx.save();
+    ctx.translate(wallScreenX - len * 0.32, ty);
+    ctx.scale(1, t.thick / len);
+    const tg = ctx.createRadialGradient(0, 0, 1, 0, 0, len);
+    tg.addColorStop(0, `rgba(255,206,105,${0.34 * fl})`);
+    tg.addColorStop(0.45, `rgba(255,95,25,${0.22 * fl})`);
+    tg.addColorStop(1, 'rgba(255,60,10,0)');
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.arc(0, 0, len, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  // Leading edge: a hot white-orange seam that breathes with the wall —
+  // a slight sine wobble, so the front reads as fire, not a ruler line.
+  for (const [wob, width, style] of [
+    [5.5, 26, 'rgba(255,150,50,0.15)'],
+    [3.2, 11, 'rgba(255,120,30,0.35)'],
+    [1.8, 4, 'rgba(255,226,150,0.95)'],
+  ]) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let y = -20; y <= view.h + 20; y += 44) {
+      const x = wallScreenX + Math.sin(y * 0.011 + time * 2.1) * wob;
+      if (y === -20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
   // Flame blobs crawling along the face.
   if (storm.flames) {
     for (const f of storm.flames) {

@@ -1,4 +1,4 @@
-# FARLIGHT SURVEY v1 — Fuel is finite. The dark is not.
+# FARLIGHT SURVEY v2 — Fuel is finite. The dark is not.
 
 [![make.fun · best-space-exploration-game-20261204-1200](https://make.fun/badge/best-space-exploration-game-20261204-1200.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 [![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/edojohn42-lab/makefun-farlight-survey/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
@@ -20,6 +20,15 @@ of them changes your next move. All the while the Flare Front, a wall of
 plasma, sweeps across the system toward the Far Gate. Reach the Gate with at
 least 600 Survey Data before the storm closes it, and the run is graded
 S to D on what you found, what you kept, and who you saved.
+
+**New in v2** — a visual strengthening pass, additive on v1 (every system,
+screen and element of v1 is unchanged): the Moth has been repainted to her
+concept lines — a compact coral-and-white skiff with a teal glass canopy and
+her signature great gold ring drive with its cyan core, at idle and under
+full thrust with twin flame trails streaming astern — and the Flare Front
+now burns like the concept's sun-wall: a brighter, more turbulent plasma
+texture, flame tongues licking ahead of the face, a glowing rim seam, and
+storm light thrown further into the dark ahead of the wall.
 
 ## Controls
 

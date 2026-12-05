@@ -1,6 +1,6 @@
 // ship.js — the Moth, a survey skiff: thrust/drift physics with real inertia
-// and the painted ship sprite (asymmetric coral hull, teal glass cockpit,
-// one rotating gold scanner ring at the stern).
+// and the painted ship sprite (sleek coral coupe hull, teal glass canopy,
+// one glowing gold ring drive at the stern with a cyan core).
 
 import { drawAnchored, sprite } from './assets.js';
 
@@ -285,18 +285,19 @@ export function renderShip(ctx, ship, time) {
     ctx.fillStyle = presence;
     ctx.fillRect(-150, -150, 300, 300);
     ctx.rotate(ship.angle);
-    // Soft engine glow under a lit drive.
+    // Soft engine glow under a lit drive, centred on the ring drive
+    // (the thrust painting's ring sits ~120px behind the hull centre).
     if (ship.plume > 0.03) {
-      const glow = ctx.createRadialGradient(-58, 0, 2, -58, 0, 44);
-      glow.addColorStop(0, `rgba(255,180,80,${0.5 * ship.plume})`);
+      const glow = ctx.createRadialGradient(-120, 0, 2, -120, 0, 52);
+      glow.addColorStop(0, `rgba(255,180,80,${0.55 * ship.plume})`);
       glow.addColorStop(1, 'rgba(255,120,30,0)');
       ctx.fillStyle = glow;
-      ctx.fillRect(-104, -46, 92, 92);
+      ctx.fillRect(-174, -54, 108, 108);
     }
     // Anchors are the hull centre inside each painting: the thrust
-    // painting's hull sits right of centre, behind its baked plume.
-    if (thrusting) drawAnchored(ctx, 'mothThrust', 0, 0, 470, 0.70, 0.47);
-    else drawAnchored(ctx, 'mothIdle', 0, 0, 252, 0.51, 0.50);
+    // painting's hull sits right of centre, behind its baked trails.
+    if (thrusting) drawAnchored(ctx, 'mothThrust', 0, 0, 400, 0.66, 0.51);
+    else drawAnchored(ctx, 'mothIdle', 0, 0, 258, 0.48, 0.50);
     ctx.restore();
     return;
   }

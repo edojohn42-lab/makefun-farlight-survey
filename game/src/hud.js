@@ -605,7 +605,7 @@ export function renderTitle(ctx, state, view) {
   // The presented version, small in the footer.
   ctx.fillStyle = DIM;
   ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillText('FARLIGHT SURVEY v1', W / 2, H - 14);
+  ctx.fillText('FARLIGHT SURVEY v2', W / 2, H - 14);
   ctx.restore();
 }
 
