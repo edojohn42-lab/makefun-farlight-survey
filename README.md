@@ -1,4 +1,4 @@
-# FARLIGHT SURVEY v2 — Fuel is finite. The dark is not.
+# FARLIGHT SURVEY v3 — Fuel is finite. The dark is not.
 
 [![make.fun · best-space-exploration-game-20261204-1200](https://make.fun/badge/best-space-exploration-game-20261204-1200.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 [![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/edojohn42-lab/makefun-farlight-survey/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
@@ -21,6 +21,17 @@ plasma, sweeps across the system toward the Far Gate. Reach the Gate with at
 least 600 Survey Data before the storm closes it, and the run is graded
 S to D on what you found, what you kept, and who you saved.
 
+**New in v3** — the chart is now a true orbital chart, additive on v2
+(every v2 system, screen and element is unchanged): the sector is drawn as
+concentric glowing rings around the STAR CORE, every body and signal
+painted on its ring with a callout naming its real property; a legend, a
+sector overview with live counts (planets, signals found, threat level),
+and top pills for fuel, hull, storm and survey data frame the chart; and a
+selected-object panel shows any body's painted portrait, its requirement
+and reward rows, and a SET COURSE button that plots a real gold route to
+it in the flight view. The chart pans (drag or WASD) and zooms (wheel),
+and clicking any body selects it.
+
 **New in v2** — a visual strengthening pass, additive on v1 (every system,
 screen and element of v1 is unchanged): the Moth has been repainted to her
 concept lines — a compact coral-and-white skiff with a teal glass canopy and
@@ -36,7 +47,8 @@ storm light thrown further into the dark ahead of the wall.
 - **A / D** — turn (drift is free: cut the engine and coast)
 - **SPACE (hold)** — scan pulse: it names what a signal holds
 - **E** — interact (harvest, salvage, rescue, take or seal)
-- **M / TAB** — chart view, with your drift projection and the Gate countdown
+- **M / TAB** — orbital chart view: click a body to select it, SET COURSE
+  (or Enter) to plot its route, drag / WASD to pan, wheel to zoom
 
 ## Play it
 

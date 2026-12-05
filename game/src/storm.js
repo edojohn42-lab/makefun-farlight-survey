@@ -5,6 +5,7 @@
 
 import { mulberry32 } from './rng.js';
 import { sprite } from './assets.js';
+import { GATE_DATA_REQUIRED } from './map.js';
 
 // The painted plasma texture, pre-masked once with a horizontal fade
 // (opaque at the wall's leading edge, dissolving into the deep band).
@@ -31,7 +32,9 @@ function stormBandCanvas() {
 
 export const STORM = {
   baseSpeed: 16,        // world units / second, toward -x
-  startSeconds: 252,    // 04:12 on the gate clock at launch
+  startSeconds: 330,    // 05:30 on the gate clock at launch — the Reach
+                        // is bigger now; the clock grew with it (the run
+                        // is a route, not a census: ~9-11 sites of 150)
   damagePerSec: 26,     // hull lost inside the wall
   wallDepth: 420,       // how deep the burning band runs
 };
@@ -91,7 +94,7 @@ export function updateStorm(storm, dt, state) {
   for (const s of state.system.signals) {
     if (!s.swallowed && !s.done && s.x > storm.x) {
       s.swallowed = true;
-      if (s.identified) state.addLog(s.type.toUpperCase() + ' — SWALLOWED BY THE STORM', 'bad');
+      if (s.identified) state.addLog(s.type.toUpperCase() + ' — SWALLOWED BY THE STORM', 'bad', s.type);
     }
   }
   // Hull burn inside the wall.
@@ -109,6 +112,23 @@ export function updateStorm(storm, dt, state) {
   state.audio.stormLevel(storm.rumble);
 }
 
+// The front's face, in world space: how far the burning face trails behind
+// storm.x at world height wy. The face is a great arc — it leads at the
+// system's heart line (wy = 0) and falls back toward the poles, like the
+// limb of a sun sweeping in — with a slow, flowing undulation running
+// along it. A pure function of (wy, time): no randomness anywhere, so
+// replays stay byte-identical. The offset is never negative and never
+// zero-small: the face never crosses ahead of the wall's true x, and the
+// bright rim seam is drawn exactly on this curve in both the flight view
+// and the chart — the seam IS the danger line a player judges by.
+export function stormFaceOffset(wy, time) {
+  const q = Math.max(-1, Math.min(1, wy / 1500));
+  const bow = 330 * q * q;
+  const flow = Math.sin(wy * 0.0016 - time * 1.35) * 26
+    + Math.sin(wy * 0.0045 + time * 2.3) * 14;
+  return 46 + bow + flow;
+}
+
 export function gateTimerText(secondsLeft) {
   const s = Math.max(0, Math.ceil(secondsLeft));
   const m = Math.floor(s / 60);
@@ -116,10 +136,16 @@ export function gateTimerText(secondsLeft) {
   return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
 }
 
-// The wall is drawn in screen space: a burning vertical band from its world
-// x to the right edge, with crawling flame blobs and a bright leading edge.
+// The wall is drawn in screen space: a burning band from the front's
+// curved face to the right edge, with crawling flame blobs and a bright
+// rim seam. The face is the stormFaceOffset curve — a great arc that
+// leads at the view's heart line and trails toward the poles, flowing as
+// it comes. Everything (band, painted plasma, tongues, blobs, seam) is
+// anchored to that one curve, and the seam sits exactly on it: the seam
+// is the wall's true position, the line the player judges the danger by.
 export function renderStorm(ctx, storm, view, time) {
-  const wallScreenX = (storm.x - view.x) * view.zoom + view.w / 2;
+  const toScreenX = (wx) => (wx - view.x) * view.zoom + view.w / 2;
+  const wallScreenX = toScreenX(storm.x);
   // Off-screen right: a hot glow creeps in from the edge as the wall nears,
   // so the threat is felt before it is seen.
   if (wallScreenX > view.w) {
@@ -135,19 +161,45 @@ export function renderStorm(ctx, storm, view, time) {
   if (wallScreenX < -STORM.wallDepth) return;
   ctx.save();
   const right = view.w + 40;
+  // The face curve, sampled down the screen: screen x of the burning
+  // face at screen row sy, through the world-space arc.
+  const faceXAt = (sy) => {
+    const wy = view.y + (sy - view.h / 2) / view.zoom;
+    return toScreenX(storm.x + stormFaceOffset(wy, time));
+  };
+  const facePts = [];
+  for (let sy = -30; sy <= view.h + 30; sy += 22) facePts.push([faceXAt(sy), sy]);
+  const traceFace = (shift) => {
+    ctx.beginPath();
+    facePts.forEach(([x, y], i) => {
+      if (i === 0) ctx.moveTo(x + shift, y); else ctx.lineTo(x + shift, y);
+    });
+  };
+  const bandPath = () => {
+    traceFace(0);
+    ctx.lineTo(right, view.h + 30);
+    ctx.lineTo(right, -30);
+    ctx.closePath();
+  };
   const grad = ctx.createLinearGradient(wallScreenX, 0, right, 0);
   grad.addColorStop(0, 'rgba(255,90,20,0.85)');
   grad.addColorStop(0.25, 'rgba(255,60,10,0.45)');
   grad.addColorStop(0.6, 'rgba(180,30,5,0.22)');
   grad.addColorStop(1, 'rgba(120,15,0,0.05)');
   ctx.fillStyle = grad;
-  ctx.fillRect(wallScreenX, 0, right - wallScreenX, view.h);
-  // The painted plasma wall itself, tiled down the face of the front.
+  bandPath();
+  ctx.fill();
+  // The painted plasma wall itself, tiled down the face of the front —
+  // clipped to the band, so the painting follows the arc and never pokes
+  // ahead of the face where the arc trails back.
   const band = stormBandCanvas();
   if (band) {
+    ctx.save();
+    bandPath();
+    ctx.clip();
     // A deeper, slower second pass behind the face: bigger tiles,
-    // dimmer, crawling the other way — the wall gains a body, not just a
-    // skin, and its leading edge throws a hot glow into the dark ahead.
+    // dimmer, crawling the other way — the wall gains a body, not just
+    // a skin.
     ctx.save();
     ctx.globalAlpha = 0.34;
     const deepH = band.height * 1.7;
@@ -157,13 +209,6 @@ export function renderStorm(ctx, storm, view, time) {
       ctx.drawImage(band, wallScreenX + 26, yy - deepH, deepW, deepH);
     }
     ctx.restore();
-    // Storm light thrown ahead of the face: nearby dark and hulls catch
-    // a warm rim long before the wall arrives.
-    const pre = ctx.createLinearGradient(wallScreenX - 170, 0, wallScreenX + 4, 0);
-    pre.addColorStop(0, 'rgba(255,120,30,0)');
-    pre.addColorStop(1, 'rgba(255,140,40,0.27)');
-    ctx.fillStyle = pre;
-    ctx.fillRect(wallScreenX - 170, 0, 174, view.h);
     ctx.save();
     ctx.globalAlpha = 0.94;
     const tileH = band.height;
@@ -172,17 +217,33 @@ export function renderStorm(ctx, storm, view, time) {
       ctx.drawImage(band, wallScreenX - 6, yy - tileH);
     }
     ctx.restore();
+    ctx.restore();
+    // Storm light thrown ahead of the face: nearby dark and hulls catch
+    // a warm rim long before the wall arrives. The glow region hugs the
+    // curve: the face traced twice, once shifted into the dark.
+    const pre = ctx.createLinearGradient(wallScreenX - 170, 0, wallScreenX + 4, 0);
+    pre.addColorStop(0, 'rgba(255,120,30,0)');
+    pre.addColorStop(1, 'rgba(255,140,40,0.27)');
+    ctx.fillStyle = pre;
+    ctx.beginPath();
+    facePts.forEach(([x, y], i) => {
+      if (i === 0) ctx.moveTo(x - 170, y); else ctx.lineTo(x - 170, y);
+    });
+    for (let i = facePts.length - 1; i >= 0; i--) ctx.lineTo(facePts[i][0], facePts[i][1]);
+    ctx.closePath();
+    ctx.fill();
   }
-  // Flame tongues licking ahead of the face: seeded ellipses of plasma
-  // reaching into the dark, flickering — the edge is alive, never a
-  // straight line. The seam below still marks the wall's true x.
+  // Flame tongues streaming off the face: seeded ellipses of plasma
+  // reaching into the dark from wherever the curve passes, flickering —
+  // the edge is alive, never a straight line. They are plasma licking
+  // ahead, not the wall itself; the seam below is the true edge.
   for (const t of TONGUES) {
     const ty = view.h / 2 + (((t.y + time * t.speed) % 9000) - 4500) * 0.09;
     if (ty < -60 || ty > view.h + 60) continue;
     const fl = 0.72 + 0.28 * Math.sin(time * t.flick + t.phase);
     const len = t.len * fl;
     ctx.save();
-    ctx.translate(wallScreenX - len * 0.32, ty);
+    ctx.translate(faceXAt(ty) - len * 0.32, ty);
     ctx.scale(1, t.thick / len);
     const tg = ctx.createRadialGradient(0, 0, 1, 0, 0, len);
     tg.addColorStop(0, `rgba(255,206,105,${0.34 * fl})`);
@@ -194,29 +255,29 @@ export function renderStorm(ctx, storm, view, time) {
     ctx.fill();
     ctx.restore();
   }
-  // Leading edge: a hot white-orange seam that breathes with the wall —
-  // a slight sine wobble, so the front reads as fire, not a ruler line.
-  for (const [wob, width, style] of [
-    [5.5, 26, 'rgba(255,150,50,0.15)'],
-    [3.2, 11, 'rgba(255,120,30,0.35)'],
-    [1.8, 4, 'rgba(255,226,150,0.95)'],
+  // The rim seam: a hot white-orange line stroked exactly along the
+  // face curve — broad and soft underneath, bright and thin on top.
+  // This seam is the readable danger line; it never leaves the curve.
+  for (const [width, style] of [
+    [26, 'rgba(255,150,50,0.15)'],
+    [11, 'rgba(255,120,30,0.35)'],
+    [4, 'rgba(255,226,150,0.95)'],
   ]) {
     ctx.strokeStyle = style;
     ctx.lineWidth = width;
     ctx.lineJoin = 'round';
-    ctx.beginPath();
-    for (let y = -20; y <= view.h + 20; y += 44) {
-      const x = wallScreenX + Math.sin(y * 0.011 + time * 2.1) * wob;
-      if (y === -20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
+    traceFace(0);
     ctx.stroke();
   }
-  // Flame blobs crawling along the face.
+  // Flame blobs crawling along the face, inside the band.
   if (storm.flames) {
+    ctx.save();
+    bandPath();
+    ctx.clip();
     for (const f of storm.flames) {
       const fy = ((f.y + time * f.speed) % 9000) - 4500;
       const sy = view.h / 2 + fy * 0.09;
-      const fx = wallScreenX + f.depth * 0.55 + Math.sin(time * 1.3 + f.phase) * 18;
+      const fx = faceXAt(sy) + f.depth * 0.55 + Math.sin(time * 1.3 + f.phase) * 18;
       const fg = ctx.createRadialGradient(fx, sy, 2, fx, sy, f.size);
       const hot = f.hot > 0.5;
       fg.addColorStop(0, hot ? 'rgba(255,210,110,0.5)' : 'rgba(255,90,25,0.4)');
@@ -226,6 +287,7 @@ export function renderStorm(ctx, storm, view, time) {
       ctx.arc(fx, sy, f.size, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -234,7 +296,7 @@ export function renderStorm(ctx, storm, view, time) {
 // loaded, else the vector ring below. Sealed (not enough data) it
 // burns amber; open, it burns cyan.
 export function renderGate(ctx, gate, state, time) {
-  const open = state.data >= 600;
+  const open = state.data >= GATE_DATA_REQUIRED;
   const col = open ? '#5eead4' : '#fbbf24';
   ctx.save();
   ctx.translate(gate.x, gate.y);
@@ -263,7 +325,7 @@ export function renderGate(ctx, gate, state, time) {
     ctx.fillStyle = open ? '#99f6e4' : '#fde68a';
     ctx.font = '700 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(open ? 'FAR GATE — OPEN' : 'FAR GATE — NEEDS 600 DATA', 0, gate.radius + 34);
+    ctx.fillText(open ? 'FAR GATE — OPEN' : 'FAR GATE — NEEDS ' + GATE_DATA_REQUIRED + ' DATA', 0, gate.radius + 34);
     ctx.restore();
     return;
   }
@@ -321,6 +383,6 @@ export function renderGate(ctx, gate, state, time) {
   ctx.fillStyle = open ? '#99f6e4' : '#fde68a';
   ctx.font = '700 15px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(open ? 'FAR GATE — OPEN' : 'FAR GATE — NEEDS 600 DATA', 0, gate.radius + 34);
+  ctx.fillText(open ? 'FAR GATE — OPEN' : 'FAR GATE — NEEDS ' + GATE_DATA_REQUIRED + ' DATA', 0, gate.radius + 34);
   ctx.restore();
 }

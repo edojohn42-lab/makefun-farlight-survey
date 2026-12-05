@@ -2,12 +2,14 @@
 // camera, world rendering and the win/lose rules. Wires map, ship, scan,
 // discoveries, storm, HUD and audio together; nothing else runs the game.
 
-import { generateSystem, GATE_DATA_REQUIRED, zoneOf } from './map.js';
+import { generateSystem, GATE_DATA_REQUIRED, zoneOf, ZONES, matSummary } from './map.js';
 import { createShip, updateShip, collidePlanet, collideAsteroid, renderShip, paintMothSprite } from './ship.js';
 import { createScan, updateScan, renderScan } from './scan.js';
 import { applyDiscovery, resolveChoice, mineProximity, promptFor, interactionRange, drawSignalIcon, DISCOVERY_TYPES } from './discoveries.js';
+import { landingCandidate, landPrompt, landOn } from './landing.js';
+import { updateSurface, renderSurface } from './surface.js';
 import { createStorm, initStormFlames, updateStorm, renderStorm, renderGate } from './storm.js';
-import { renderHUD, renderTitle, renderChartView, renderChoice, renderResult, gradeFor } from './hud.js';
+import { renderHUD, renderTitle, renderChartView, renderChoice, renderResult, gradeFor, chartPick, chartSetCourseRect, chartTransform, chartToWorld, chartCourseBody, chartDefaultSelection, CHART_TILT } from './hud.js';
 import { createAudio } from './audio.js';
 import { mulberry32, randomSeedString } from './rng.js';
 import { sprite, drawSprite, PLANET_SPRITES, PLANET_DRAW_SCALE } from './assets.js';
@@ -54,7 +56,11 @@ function newRun(seedString) {
     fuel: 100,
     hull: 100,
     data: 0,
+    cargoUnits: 0,
+    cargoValue: 0,
+    landed: null,
     found: new Set(),
+    worldsLanded: new Set(),
     upgrades: { ionLace: false, longEye: false, stormChart: false },
     survivor: false,
     artifactTaken: false,
@@ -64,14 +70,17 @@ function newRun(seedString) {
     lastGrade: null,
     prompt: null,
     navTarget: null,
+    navBody: null,
+    chartView: { fx: 0, fy: 0, zoom: 1 },
+    chartSel: { kind: 'gate', ref: system.gate },
     stormWarning: false,
     shake: 0,
     particles: [],
     camera: { x: ship.x, y: ship.y, zoom: 0.5 },
-    input: { left: false, right: false, thrust: false, brake: false, scan: false },
+    input: { left: false, right: false, thrust: false, brake: false, scan: false, interact: false },
     visualRng: mulberry32(987654321),
     addLog(text, tone, icon) {
-      this.log.push({ text, tone: tone || 'good', icon: icon || 'dataCore', t: this.time });
+      this.log.push({ text, tone: tone || 'good', icon: icon || null, t: this.time });
       if (this.log.length > 40) this.log.shift();
     },
     setStatus(text) { statusEl.textContent = text; },
@@ -89,6 +98,7 @@ const KEYMAP = {
   KeyA: 'left', ArrowLeft: 'left',
   KeyD: 'right', ArrowRight: 'right',
   Space: 'scan',
+  KeyE: 'interact',
 };
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
@@ -100,13 +110,14 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyM' || e.code === 'Tab') {
     e.preventDefault();
-    if (state.mode === 'playing') state.mode = 'chart';
+    if (state.mode === 'playing') { state.mode = 'chart'; validateChartSel(); }
     else if (state.mode === 'chart') state.mode = 'playing';
   }
   if (e.code === 'KeyE') tryInteract();
   if (e.code === 'Enter') {
     if (state.mode === 'title') startRun();
     else if (state.mode === 'result') restartRun(true);
+    else if (state.mode === 'chart') applyChartCourse();
   }
   if (e.code === 'KeyR' && state.mode === 'result') restartRun(false);
   if (state.mode === 'choice' && (e.code === 'Digit1' || e.code === 'Numpad1')) resolveChoice(state, 0);
@@ -133,6 +144,20 @@ canvas.addEventListener('mousedown', (e) => {
     }
     return;
   }
+  if (state.mode === 'chart') {
+    // The SET COURSE button first; anywhere else starts a potential
+    // drag-pan, resolved on mouseup (a still press is a selection).
+    const [bx, by, bw, bh] = chartSetCourseRect(viewTransform());
+    if (e.clientX >= bx && e.clientX <= bx + bw && e.clientY >= by && e.clientY <= by + bh) {
+      applyChartCourse();
+      return;
+    }
+    chartDrag = {
+      x: e.clientX, y: e.clientY,
+      fx: state.chartView.fx, fy: state.chartView.fy, moved: false,
+    };
+    return;
+  }
   if (state.mode !== 'playing') return;
   // Click a signal to set course: nearest signal near the click.
   const view = viewTransform();
@@ -146,8 +171,77 @@ canvas.addEventListener('mousedown', (e) => {
     if (d < bestD) { bestD = d; best = s; }
   }
   state.navTarget = best;
+  if (best) state.navBody = null;
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- chart interaction: drag to pan, wheel to zoom, click to select -------
+let chartDrag = null;
+window.addEventListener('mousemove', (e) => {
+  if (!chartDrag || state.mode !== 'chart') return;
+  const dx = e.clientX - chartDrag.x;
+  const dy = e.clientY - chartDrag.y;
+  if (Math.hypot(dx, dy) > 4) chartDrag.moved = true;
+  if (!chartDrag.moved) return;
+  const t = chartTransform(state, viewTransform());
+  state.chartView.fx = clampChartFocus(chartDrag.fx - dx / t.scale);
+  state.chartView.fy = clampChartFocus(chartDrag.fy - dy / (t.scale * t.tilt));
+});
+window.addEventListener('mouseup', (e) => {
+  if (chartDrag && state.mode === 'chart' && !chartDrag.moved) {
+    const pick = chartPick(state, viewTransform(), e.clientX, e.clientY);
+    if (pick) state.chartSel = pick;
+  }
+  chartDrag = null;
+});
+canvas.addEventListener('wheel', (e) => {
+  if (state.mode !== 'chart') return;
+  e.preventDefault();
+  const view = viewTransform();
+  const [wx, wy] = chartToWorld(state, view, e.clientX, e.clientY);
+  const cv = state.chartView;
+  cv.zoom = Math.max(0.75, Math.min(3.2, cv.zoom * Math.exp(-e.deltaY * 0.0012)));
+  // Keep the world point under the cursor pinned while zooming.
+  const t = chartTransform(state, view);
+  cv.fx = clampChartFocus(wx - (e.clientX - t.cx) / t.scale);
+  cv.fy = clampChartFocus(wy - (e.clientY - t.cy) / (t.scale * t.tilt));
+}, { passive: false });
+
+function clampChartFocus(v) {
+  return Math.max(-4600, Math.min(4600, v));
+}
+
+function validateChartSel() {
+  const sel = state.chartSel;
+  if (!sel || (sel.kind === 'signal' && (sel.ref.done || sel.ref.swallowed))) {
+    state.chartSel = chartDefaultSelection(state);
+  }
+}
+
+// The detail panel's SET COURSE button (and Enter in chart mode): plot
+// the course for the selected object and return to flight. Signals use
+// the flight-proven navTarget; bodies (planet, star, Gate) use navBody,
+// which the world renderer draws as the same gold route. Pressing it on
+// the object already plotted clears the course instead.
+function applyChartCourse() {
+  const sel = state.chartSel;
+  if (!sel) return;
+  if (sel.kind === 'signal') {
+    if (state.navTarget === sel.ref) state.navTarget = null;
+    else { state.navTarget = sel.ref; state.navBody = null; }
+  } else {
+    const body = chartCourseBody(state, sel);
+    if (!body) return;
+    if (state.navBody && state.navBody.name === body.name &&
+      Math.hypot(state.navBody.x - body.x, state.navBody.y - body.y) < 1) {
+      state.navBody = null;
+    } else {
+      state.navBody = body;
+      state.navTarget = null;
+    }
+  }
+  state.mode = 'playing';
+}
 
 function startRun() {
   state.mode = 'playing';
@@ -163,10 +257,15 @@ function restartRun(newSeed) {
 
 function tryInteract() {
   if (state.mode !== 'playing') return;
+  if (state.landed) return; // on the surface, E gathers at a node (updateSurface)
+  // A slow approach to a world offers the landing first: setting down
+  // is the deliberate act the E key means here.
+  const cand = landingCandidate(state);
+  if (cand) { landOn(state, cand.planet); return; }
   const near = nearestSignal();
   if (!near) return;
-  if (near.signal.type === 'mine' && !near.signal.closeScanned) {
-    state.addLog('PIRATE MINE — SCAN IT CLOSE FIRST', 'warn', 'mine');
+  if (DISCOVERY_TYPES[near.signal.type].mine && !near.signal.closeScanned) {
+    state.addLog(DISCOVERY_TYPES[near.signal.type].name + ' — SCAN IT CLOSE FIRST', 'warn', near.signal.type);
     return;
   }
   applyDiscovery(state, near.signal);
@@ -213,6 +312,7 @@ function endRun(win, reason) {
   const score = state.data
     + (state.survivor ? 150 : 0)
     + (state.artifactTaken ? 150 : 0)
+    + state.cargoValue
     + state.hull * 0.5 + state.fuel * 0.5;
   const titles = {
     hull: 'HULL BREACH',
@@ -255,32 +355,61 @@ function update(dt) {
       state.camera.x = Math.cos(state.time * 0.02) * 900;
       state.camera.y = Math.sin(state.time * 0.017) * 700;
     }
+    if (state.mode === 'chart') {
+      // WASD / arrows pan the chart's focus (the same keys that fly
+      // the ship — the chart is a held-time view, so nothing burns).
+      const sp = (1500 / state.chartView.zoom) * dt;
+      const spy = sp / CHART_TILT;
+      if (state.input.left) state.chartView.fx -= sp;
+      if (state.input.right) state.chartView.fx += sp;
+      if (state.input.thrust) state.chartView.fy -= spy;
+      if (state.input.brake) state.chartView.fy += spy;
+      state.chartView.fx = clampChartFocus(state.chartView.fx);
+      state.chartView.fy = clampChartFocus(state.chartView.fy);
+    }
     return;
   }
-  // Ship.
-  updateShip(state.ship, state.input, dt, state);
-  state.audio.setThrottle(state.ship.throttle);
-  // Scan.
-  const newly = updateScan(state.scan, state.input, dt, state, state.time);
-  for (const s of newly) {
-    const def = DISCOVERY_TYPES[s.type];
-    state.addLog(def.name + ' — ' + def.answer, 'good', s.type);
+  if (state.landed) {
+    // On a world's surface: she drives its ground and gathers at its
+    // nodes, but the storm does not wait for her — it advances,
+    // swallows and burns exactly as it does in flight. That is the
+    // price of ground.
+    updateSurface(state, dt);
+    state.audio.setThrottle(0);
+    updateStorm(state.storm, dt, state);
+  } else {
+    // Ship.
+    updateShip(state.ship, state.input, dt, state);
+    state.audio.setThrottle(state.ship.throttle);
+    // Scan.
+    const newly = updateScan(state.scan, state.input, dt, state, state.time);
+    for (const s of newly) {
+      const def = DISCOVERY_TYPES[s.type];
+      state.addLog(def.name + ' — ' + def.answer, 'good', s.type);
+    }
+    // Storm.
+    updateStorm(state.storm, dt, state);
+    // Mines.
+    for (const s of state.system.signals) mineProximity(state, s);
+    // Collisions.
+    for (const p of state.system.planets) collidePlanet(state.ship, p, state);
+    for (const rock of state.system.asteroids) {
+      rock.x += rock.vx * dt;
+      rock.y += rock.vy * dt;
+      rock.rot += rock.spin * dt;
+      collideAsteroid(state.ship, rock, state);
+    }
+    // Prompt: a landing on offer outranks a signal's claim — the two
+    // are never in reach at once (signals keep clear of worlds), but
+    // the deliberate act wins the key either way.
+    const cand = landingCandidate(state);
+    if (cand) {
+      state.prompt = landPrompt(cand.planet);
+    } else {
+      const near = nearestSignal();
+      state.prompt = near ? promptFor(near.signal, state) : null;
+    }
   }
-  // Storm.
-  updateStorm(state.storm, dt, state);
-  // Mines.
-  for (const s of state.system.signals) mineProximity(state, s);
-  // Collisions.
-  for (const p of state.system.planets) collidePlanet(state.ship, p, state);
-  for (const rock of state.system.asteroids) {
-    rock.x += rock.vx * dt;
-    rock.y += rock.vy * dt;
-    rock.rot += rock.spin * dt;
-    collideAsteroid(state.ship, rock, state);
-  }
-  // Prompt.
-  const near = nearestSignal();
-  state.prompt = near ? promptFor(near.signal, state) : null;
   // Gate lock message fades.
   if (state.gateLockedAt && state.time - state.gateLockedAt > 4) state.gateLockedMsg = null;
   // Particles: engine sparkle + storm embers near the wall.
@@ -352,7 +481,7 @@ function queueCallout(wx, wy, title, line, color, prio) {
 
 function hudObstacles() {
   // The fixed HUD furniture a callout may never cover (gameplay layout).
-  return [
+  const list = [
     [8, 6, 230, 128],                    // FUEL / HULL panel
     [W / 2 - 350, 4, 700, 92],           // gate clock + mechanism banner
     [W - 240, 6, 226, 88],               // SURVEY DATA panel
@@ -363,6 +492,9 @@ function hudObstacles() {
     [336, H - 82, W - 350, 74],          // findings bar + ledger
     [W - 480, H - 104, 466, 22],         // hint line
   ];
+  // The surface bar joins the furniture while she is set down.
+  if (state.landed) list.push([0, H - 66, W, 66]);
+  return list;
 }
 
 function drawCallouts(view) {
@@ -446,7 +578,7 @@ function drawCallouts(view) {
     [-44, 0], [44, 0], [0, -80], [0, 80], [-80, 0], [80, 0],
     [-60, -44], [60, -44], [-60, 44], [60, 44],
   ];
-  for (let iter = 0; iter < 60; iter++) {
+  for (let iter = 0; iter < 24; iter++) {
     let moved = false;
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
@@ -504,6 +636,13 @@ function drawCallouts(view) {
 
 function render() {
   const view = viewTransform();
+  // Set down on a world, the surface is the scene: its own side view,
+  // its own bar — the orbital world waits for the lift-off.
+  if (state.mode === 'playing' && state.landed && state.landed.surface) {
+    renderSurface(ctx, state, view);
+    renderHUD(ctx, state, view);
+    return;
+  }
   calloutQueue = [];
   // Deep space background: the painted nebula backdrop, drifting slowly
   // against the camera, under a soft indigo wash.
@@ -569,22 +708,36 @@ function render() {
     ctx.fillStyle = `rgba(226,232,240,${0.35 + tw * 0.5})`;
     ctx.fillRect(px, py, s.r, s.r);
   }
-  // Zone rings, faint.
-  ctx.strokeStyle = 'rgba(52,211,153,0.10)';
+  // Zone rings, faint: all ten, each in its own colour.
   ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(0, 0, 1400, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = 'rgba(56,189,248,0.10)';
-  ctx.beginPath(); ctx.arc(0, 0, 2600, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = 'rgba(192,132,252,0.10)';
-  ctx.beginPath(); ctx.arc(0, 0, 4200, 0, Math.PI * 2); ctx.stroke();
+  for (const z of ZONES) {
+    ctx.strokeStyle = z.color + '1a';
+    ctx.beginPath(); ctx.arc(0, 0, z.r1, 0, Math.PI * 2); ctx.stroke();
+  }
 
   // Star.
   const st = state.system.star;
   ctx.drawImage(st.sprite.canvas, st.x - st.radius - st.sprite.pad, st.y - st.radius - st.sprite.pad);
 
+  // Viewport culling at the new scale: with 150 sites, only what the
+  // camera can see is drawn or callout-queued each frame.
+  const viewHW = (W / 2) / view.zoom + 320;
+  const viewHH = (H / 2) / view.zoom + 320;
+  const inView = (x, y, m) => Math.abs(x - view.x) < viewHW + m && Math.abs(y - view.y) < viewHH + m;
+
+  // Orbit rings for every world (cheap arcs, always drawn), then the
+  // planets themselves, culled to the camera.
+  ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+  ctx.lineWidth = 1;
+  for (const p of state.system.planets) {
+    ctx.beginPath();
+    ctx.arc(0, 0, p.orbit, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   // Planets: the painted worlds when loaded, else the procedural
   // sprites; a callout chip names each world.
   for (const p of state.system.planets) {
+    if (!inView(p.x, p.y, p.radius * 3)) continue;
     const painted = PLANET_SPRITES[p.key] ? sprite(PLANET_SPRITES[p.key]) : null;
     if (painted) {
       const dw = p.radius * PLANET_DRAW_SCALE[p.key];
@@ -593,18 +746,16 @@ function render() {
     } else {
       ctx.drawImage(p.sprite.canvas, p.x - p.radius - p.sprite.pad, p.y - p.radius - p.sprite.pad);
     }
-    // Orbit ring.
-    ctx.strokeStyle = 'rgba(148,163,184,0.14)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, p.orbit, 0, Math.PI * 2);
-    ctx.stroke();
+    const summary = matSummary(p);
     queueCallout(p.x, p.y - p.radius - 6, p.name,
-      zoneOf(p.x, p.y).name + ' · ORBIT ' + Math.round(p.orbit), p.colors[0], 2);
+      summary
+        ? zoneOf(p.x, p.y).name + ' · ' + summary.text
+        : zoneOf(p.x, p.y).name + ' · STRIPPED', p.colors[0], 2);
   }
 
   // Asteroids.
   for (const rock of state.system.asteroids) {
+    if (!inView(rock.x, rock.y, 60)) continue;
     ctx.save();
     ctx.translate(rock.x, rock.y);
     ctx.rotate(rock.rot);
@@ -632,6 +783,7 @@ function render() {
   // Signals.
   for (const s of state.system.signals) {
     if (s.done || s.swallowed) continue;
+    if (!inView(s.x, s.y, 160)) continue;
     const def = DISCOVERY_TYPES[s.type];
     const pulse = s.identified ? 0.75 + Math.sin(state.time * 2.4 + s.id) * 0.25 : 0.3;
     if (s.identified) {
@@ -688,6 +840,30 @@ function render() {
     const dist = Math.hypot(t.x - state.ship.x, t.y - state.ship.y);
     const fuelEst = Math.max(1, Math.round(dist * 0.016));
     queueCallout(t.x, t.y - 55, 'COURSE — ' + DISCOVERY_TYPES[t.type].name,
+      'DIST ' + Math.round(dist) + ' · FUEL ≈ ' + fuelEst + ' TO BURN', '#f5b942', 0);
+  }
+
+  // A course plotted from the chart to a body (planet, star, Gate):
+  // the same gold route furniture, drawn for state.navBody.
+  if (state.navBody) {
+    const b = state.navBody;
+    ctx.save();
+    ctx.setLineDash([8, 10]);
+    ctx.strokeStyle = 'rgba(245,185,66,0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(state.ship.x, state.ship.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(245,185,66,0.9)';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 34 + Math.sin(state.time * 3) * 4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    const dist = Math.hypot(b.x - state.ship.x, b.y - state.ship.y);
+    const fuelEst = Math.max(1, Math.round(dist * 0.016));
+    queueCallout(b.x, b.y - 55, 'COURSE — ' + b.name,
       'DIST ' + Math.round(dist) + ' · FUEL ≈ ' + fuelEst + ' TO BURN', '#f5b942', 0);
   }
 

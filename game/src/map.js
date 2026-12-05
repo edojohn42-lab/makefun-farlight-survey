@@ -2,16 +2,33 @@
 // plus the painterly planet/star sprites: vector silhouette first, then
 // directional light, noise clipped to the silhouette, rim light and detail
 // strokes, each pre-rendered once to an offscreen canvas.
+//
+// THE EXPANDED REACH (v3 content pass): ten named zones, 150 sites —
+// 80 worlds and 70 signals — 40 kinds of find, and a materials table of
+// 110 entries (22 bases x 5 grades) dealt across the 80 surfaces. The
+// seven painted hero worlds anchor the inner system exactly as before;
+// the other 73 worlds are generated from twelve planet families, each
+// painted per-object from its family's recipe with seeded variation —
+// never a flat recolour: radius, palette shading, rings, moons, terrain
+// of colour and detail all vary by the world's own seed.
 
 import { mulberry32, hashSeed, range, pick, shuffle } from './rng.js';
 
 export const WORLD_RADIUS = 4200;
-export const GATE_DATA_REQUIRED = 600;
+export const GATE_DATA_REQUIRED = 1200;
 
+// Ten zones, 420 units each, named on the chart's rings in order.
 export const ZONES = [
-  { name: 'INNER REACH', r0: 0, r1: 1400, color: '#34d399', rich: 1 },
-  { name: 'THE DRIFT', r0: 1400, r1: 2600, color: '#38bdf8', rich: 2 },
-  { name: 'FARLIGHT VERGE', r0: 2600, r1: 4200, color: '#c084fc', rich: 3 },
+  { name: 'INNER REACH', r0: 0, r1: 420, color: '#34d399', rich: 1 },
+  { name: 'THE EMBER SHALLOWS', r0: 420, r1: 840, color: '#a3e635', rich: 2 },
+  { name: 'THE DRIFT', r0: 840, r1: 1260, color: '#38bdf8', rich: 3 },
+  { name: 'THE PALE ROAD', r0: 1260, r1: 1680, color: '#7dd3fc', rich: 4 },
+  { name: 'THE CHOIR BELT', r0: 1680, r1: 2100, color: '#818cf8', rich: 5 },
+  { name: 'THE GLASS DEEP', r0: 2100, r1: 2520, color: '#a78bfa', rich: 6 },
+  { name: 'THE HUNGER', r0: 2520, r1: 2940, color: '#c084fc', rich: 7 },
+  { name: 'FARLIGHT VERGE', r0: 2940, r1: 3360, color: '#e879f9', rich: 8 },
+  { name: 'THE UNLIT STAIR', r0: 3360, r1: 3780, color: '#f472b6', rich: 9 },
+  { name: 'THE LAST LIGHT', r0: 3780, r1: 4200, color: '#fb7185', rich: 10 },
 ];
 
 export function zoneOf(x, y) {
@@ -20,7 +37,15 @@ export function zoneOf(x, y) {
   return ZONES[ZONES.length - 1];
 }
 
-// The fixed planet palette: each world reads as a place in one frame.
+export function zoneByOrbit(orbit) {
+  for (const z of ZONES) if (orbit < z.r1) return z;
+  return ZONES[ZONES.length - 1];
+}
+
+// ---- planet families -------------------------------------------------------
+// The fixed planet palette: each family reads as a place in one frame.
+// The seven original families carry a HERO world — the painted PNG the
+// flight view and chart prefer — with its exact legacy radius/colours.
 export const PLANET_TYPES = {
   gas: { name: 'GAS GIANT', radius: 215, colors: ['#f7c98b', '#e08a4e', '#c96a3a', '#f2e2c4', '#a34d2c'] },
   ringed: { name: 'RINGED WORLD', radius: 132, colors: ['#bcd6e8', '#8fb4cc', '#6f93ad', '#dfeef7'] },
@@ -31,20 +56,126 @@ export const PLANET_TYPES = {
   ash: { name: 'ASH WORLD', radius: 74, colors: ['#9a938a', '#6e675f', '#c4bcb0', '#4c463f'] },
 };
 
-const ORBIT_RADII = [760, 1150, 1540, 1960, 2420, 2900, 3400];
+// Every family: its noun for generated names, its radius range, its base
+// palette (variants shade from it), its painter style, and how many
+// worlds of it a system holds in total (hero included where it has one).
+export const WORLD_FAMILIES = {
+  gas: { noun: 'GIANT', radius: [140, 205], colors: PLANET_TYPES.gas.colors, style: 'bands', worlds: 8, epithets: ['AMBER', 'SAFFRON', 'HONEY', 'BRASS', 'VELVET', 'COPPER', 'PALE', 'SLOW'] },
+  ringed: { noun: 'WORLD', radius: [96, 136], colors: PLANET_TYPES.ringed.colors, style: 'bands', worlds: 7, epithets: ['HALOED', 'PALE', 'BRIGHT', 'SILENT', 'GILDED', 'DISTANT', 'PATIENT', 'TILTED'] },
+  desert: { noun: 'DESERT', radius: [80, 115], colors: PLANET_TYPES.desert.colors, style: 'speckle', worlds: 8, epithets: ['RED', 'WHITE', 'BLACK', 'HOWLING', 'BURIED', 'ANCIENT', 'SALT', 'EMBER'] },
+  ice: { noun: 'WORLD', radius: [66, 100], colors: PLANET_TYPES.ice.colors, style: 'frost', worlds: 7, epithets: ['WHITE', 'SLEEPING', 'CRACKED', 'MIRROR', 'DEEP', 'PALE', 'HOWLING'] },
+  lava: { noun: 'WORLD', radius: [86, 126], colors: PLANET_TYPES.lava.colors, style: 'cracks', worlds: 7, epithets: ['YOUNG', 'WOUNDED', 'SMOKING', 'RESTLESS', 'BURNING', 'NEWBORN', 'GLASS'] },
+  toxic: { noun: 'GIANT', radius: [82, 118], colors: PLANET_TYPES.toxic.colors, style: 'mottle', worlds: 7, epithets: ['GREEN', 'BITTER', 'DROWNED', 'SWEET', 'FERAL', 'BLOOMING', 'VENOM'] },
+  ash: { noun: 'WORLD', radius: [52, 78], colors: PLANET_TYPES.ash.colors, style: 'speckle', worlds: 6, epithets: ['GREY', 'BURNT', 'QUIET', 'DUST', 'COLD'] },
+  ocean: { noun: 'OCEAN', radius: [90, 132], colors: ['#7ad0f7', '#2e7dc4', '#174e86', '#bfeaff', '#0d3054'], style: 'swirl', worlds: 7, epithets: ['ENDLESS', 'DROWNED', 'BRIGHT', 'DEEP', 'TIDAL', 'SINGING', 'GLASS'] },
+  verdant: { noun: 'WILD', radius: [84, 122], colors: ['#8fe3a0', '#3f9e57', '#1d5c33', '#d2f7c8', '#123d22'], style: 'mottle', worlds: 7, epithets: ['GREEN', 'TANGLED', 'BREATHING', 'FERAL', 'SUNLIT', 'OLD', 'LOUD'] },
+  crystal: { noun: 'SPIRE', radius: [62, 100], colors: ['#d9b8ff', '#8b5fd6', '#4c2a86', '#f2e6ff', '#2a1850'], style: 'shards', worlds: 6, epithets: ['VIOLET', 'SINGING', 'SHARP', 'HOLLOW', 'BRIGHT', 'DEEP'] },
+  iron: { noun: 'FORGE', radius: [74, 108], colors: ['#e0a878', '#9e5f36', '#5e3418', '#f2d4ae', '#38200e'], style: 'speckle', worlds: 5, epithets: ['RUST', 'HAMMER', 'OLD', 'SMOKE', 'RED'] },
+  umbral: { noun: 'SHADE', radius: [55, 85], colors: ['#8f8fc4', '#4c4c86', '#23233f', '#c4c4ec', '#14142a'], style: 'mottle', worlds: 5, epithets: ['DARK', 'VEILED', 'SLEEPING', 'PALE', 'LAST'] },
+};
+export const FAMILY_KEYS = Object.keys(WORLD_FAMILIES);
 
-// How many of each discovery the system holds, by zone richness.
-const SIGNAL_PLAN = [
-  { type: 'ice', count: 3 },
-  { type: 'dataCore', count: 3 },
-  { type: 'derelict', count: 2 },
-  { type: 'ionLace', count: 1 },
-  { type: 'longEye', count: 1 },
-  { type: 'stormChart', count: 1 },
-  { type: 'pod', count: 2 },
-  { type: 'artifact', count: 1 },
-  { type: 'mine', count: 2 },
+// ---- materials: 22 bases x 5 grades = 110 ----------------------------------
+// What a world's ground holds, for a captain willing to set down and
+// gather: a named material, a finite stock, and the score one unit is
+// worth as cargo. The seven hero materials keep their exact legacy
+// names, stocks and values — they are the RAW grade of their base.
+export const MATERIAL_BASES = [
+  { key: 'amberDew', name: 'AMBER DEW', fam: 'gas', form: 'drops', color: '#ffd27a', stock: 6, value: 12 },
+  { key: 'solarHoney', name: 'SOLAR HONEY', fam: 'gas', form: 'drops', color: '#ffdf8a', stock: 5, value: 14 },
+  { key: 'ringshardGlass', name: 'RINGSHARD GLASS', fam: 'ringed', form: 'shard', color: '#ffe9a8', stock: 5, value: 14 },
+  { key: 'haloQuartz', name: 'HALO QUARTZ', fam: 'ringed', form: 'shard', color: '#d9ecff', stock: 5, value: 13 },
+  { key: 'duneGlass', name: 'DUNE GLASS', fam: 'desert', form: 'domes', color: '#ffd9a0', stock: 8, value: 8 },
+  { key: 'starSand', name: 'STAR SAND', fam: 'desert', form: 'domes', color: '#ffe4b0', stock: 7, value: 9 },
+  { key: 'glacierHeart', name: 'GLACIER HEART', fam: 'ice', form: 'heart', color: '#a8ecff', stock: 7, value: 10 },
+  { key: 'frostOpal', name: 'FROST OPAL', fam: 'ice', form: 'heart', color: '#cfeaff', stock: 6, value: 11 },
+  { key: 'magmaGlass', name: 'MAGMA GLASS', fam: 'lava', form: 'cluster', color: '#ffc23d', stock: 4, value: 20 },
+  { key: 'emberJade', name: 'EMBER JADE', fam: 'lava', form: 'cluster', color: '#ffb03a', stock: 4, value: 18 },
+  { key: 'venomPearl', name: 'VENOM PEARL', fam: 'toxic', form: 'pearl', color: '#e8ffb0', stock: 5, value: 16 },
+  { key: 'sporePearl', name: 'SPORE PEARL', fam: 'toxic', form: 'pearl', color: '#d8ffb0', stock: 5, value: 13 },
+  { key: 'cinderOpal', name: 'CINDER OPAL', fam: 'ash', form: 'opal', color: '#ffd9b0', stock: 6, value: 9 },
+  { key: 'graveGlass', name: 'GRAVE GLASS', fam: 'ash', form: 'opal', color: '#e8dcc8', stock: 5, value: 10 },
+  { key: 'tidePearl', name: 'TIDE PEARL', fam: 'ocean', form: 'shell', color: '#9ae6ff', stock: 6, value: 12 },
+  { key: 'coralGlass', name: 'CORAL GLASS', fam: 'ocean', form: 'shell', color: '#ffb0a0', stock: 5, value: 13 },
+  { key: 'sunspore', name: 'SUNSPORE', fam: 'verdant', form: 'spore', color: '#ffe98a', stock: 6, value: 11 },
+  { key: 'fernAmber', name: 'FERN AMBER', fam: 'verdant', form: 'drops', color: '#a8e6a0', stock: 5, value: 12 },
+  { key: 'voidPrism', name: 'VOID PRISM', fam: 'crystal', form: 'prism', color: '#d0a8ff', stock: 4, value: 18 },
+  { key: 'choirQuartz', name: 'CHOIR QUARTZ', fam: 'crystal', form: 'prism', color: '#a8f0ff', stock: 5, value: 14 },
+  { key: 'ironBloom', name: 'IRON BLOOM', fam: 'iron', form: 'ingot', color: '#ffc9a0', stock: 5, value: 13 },
+  { key: 'umbralThorn', name: 'UMBRAL THORN', fam: 'umbral', form: 'thorn', color: '#b0a8ff', stock: 4, value: 17 },
 ];
+
+// Grades: RAW carries the bare base name (the hero materials live
+// there); higher grades are scarcer and worth more a unit.
+export const MATERIAL_GRADES = [
+  { key: 'raw', name: '', mult: 1, stockAdd: 0 },
+  { key: 'cut', name: 'CUT', mult: 1.5, stockAdd: -1 },
+  { key: 'polished', name: 'POLISHED', mult: 2, stockAdd: -2 },
+  { key: 'pristine', name: 'PRISTINE', mult: 2.5, stockAdd: -2 },
+  { key: 'hallowed', name: 'HALLOWED', mult: 3.5, stockAdd: -3 },
+];
+
+// The full catalogue: 110 entries, fixed — every run deals all of them
+// across its 80 worlds, so the table's totals are true of every system.
+export const MATERIALS = (() => {
+  const out = [];
+  for (const b of MATERIAL_BASES) {
+    for (const g of MATERIAL_GRADES) {
+      out.push({
+        key: b.key + ':' + g.key,
+        baseKey: b.key, grade: g.key,
+        name: g.name ? g.name + ' ' + b.name : b.name,
+        fam: b.fam, form: b.form, color: b.color,
+        stock: Math.max(1, b.stock + g.stockAdd),
+        value: Math.round(b.value * g.mult),
+      });
+    }
+  }
+  return out;
+})();
+export const MATERIALS_BY_KEY = Object.fromEntries(MATERIALS.map((m) => [m.key, m]));
+export function familyMaterials(fam) {
+  return MATERIALS.filter((m) => m.fam === fam);
+}
+
+// The legacy per-family hero material view (name/stock/value of the RAW
+// hero base), kept for any surface that quotes a family in one line.
+export const PLANET_MATERIALS = Object.fromEntries(
+  Object.keys(PLANET_TYPES).map((fam) => {
+    const b = MATERIAL_BASES.find((x) => x.fam === fam);
+    return [fam, { name: b.name, stock: b.stock, value: b.value }];
+  }),
+);
+
+const HERO_ORBITS = { gas: 760, ringed: 1150, desert: 1540, ice: 1960, lava: 2420, toxic: 2900, ash: 3400 };
+const HERO_PAINT = { gas: 'planetGas', ringed: 'planetRinged', desert: 'planetDesert', ice: 'planetIce', lava: 'planetLava', toxic: 'planetToxic', ash: 'planetAsh' };
+const HERO_DRAW_SCALE = { gas: 2.08, ringed: 3.9, desert: 2.08, ice: 2.08, lava: 2.08, toxic: 2.08, ash: 2.08 };
+
+// How many of each find kind the system holds — 70 signals, 40 kinds.
+const SIGNAL_PLAN = [
+  { type: 'ice', count: 4 }, { type: 'dataCore', count: 5 }, { type: 'derelict', count: 3 },
+  { type: 'ionLace', count: 1 }, { type: 'longEye', count: 1 }, { type: 'stormChart', count: 1 },
+  { type: 'pod', count: 2 }, { type: 'artifact', count: 1 }, { type: 'mine', count: 3 },
+  { type: 'fuelDepot', count: 3 }, { type: 'naniteCache', count: 2 }, { type: 'aegisCell', count: 2 },
+  { type: 'starChart', count: 2 }, { type: 'deepCore', count: 2 }, { type: 'probeRelic', count: 2 },
+  { type: 'deadBeacon', count: 2 }, { type: 'seedVault', count: 2 }, { type: 'solarSail', count: 1 },
+  { type: 'cryoPod', count: 2 }, { type: 'ghostSignal', count: 2 }, { type: 'fleetWreck', count: 2 },
+  { type: 'temple', count: 1 }, { type: 'cometTail', count: 2 }, { type: 'glacierShard', count: 2 },
+  { type: 'dataWreck', count: 2 }, { type: 'navBuoy', count: 2 }, { type: 'flareEcho', count: 1 },
+  { type: 'heavyMine', count: 1 }, { type: 'ionBloom', count: 1 }, { type: 'laceFragment', count: 1 },
+  { type: 'lensShard', count: 1 }, { type: 'tornChart', count: 1 }, { type: 'lifeboat', count: 1 },
+  { type: 'idol', count: 1 }, { type: 'choirStone', count: 1 }, { type: 'voidWhale', count: 1 },
+  { type: 'timeCapsule', count: 1 }, { type: 'mirrorSail', count: 1 }, { type: 'fuelBloom', count: 2 },
+  { type: 'darkComet', count: 2 },
+];
+
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, Math.min(255, Math.round(((n >> 16) & 255) * f)));
+  const g = Math.max(0, Math.min(255, Math.round(((n >> 8) & 255) * f)));
+  const b = Math.max(0, Math.min(255, Math.round((n & 255) * f)));
+  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+}
 
 export function generateSystem(seedString) {
   const rng = mulberry32(hashSeed(seedString));
@@ -52,24 +183,6 @@ export function generateSystem(seedString) {
 
   // --- star: amber giant low in the system, light source for every sprite.
   const star = { x: 0, y: 0, radius: 260, sprite: null };
-
-  // --- planets: one of each type, orbit radii fixed, angles seeded.
-  const typeKeys = shuffle(rng, Object.keys(PLANET_TYPES));
-  const planets = typeKeys.map((key, i) => {
-    const def = PLANET_TYPES[key];
-    const orbit = ORBIT_RADII[i];
-    const angle = rng() * Math.PI * 2;
-    const x = Math.cos(angle) * orbit;
-    const y = Math.sin(angle) * orbit;
-    // Light falls from the star: the lit side faces the system centre.
-    const lightAngle = Math.atan2(-y, -x);
-    return {
-      key, name: def.name, orbit, angle, x, y,
-      radius: def.radius, colors: def.colors, lightAngle,
-      sprite: paintPlanetSprite(key, def, lightAngle, visualRng),
-    };
-  });
-  star.sprite = paintStarSprite(star.radius, visualRng);
 
   // --- Far Gate: far edge, opposite the storm's approach.
   const gateAngle = -0.42 + range(rng, -0.08, 0.08);
@@ -80,14 +193,131 @@ export function generateSystem(seedString) {
     angle: gateAngle,
   };
 
-  // --- signals: scattered by zone, kept clear of planets and each other.
+  // --- worlds: the seven heroes first (they anchor their families and
+  // hold their family's first material), then 73 generated worlds dealt
+  // zone by zone — eight worlds in every zone.
+  const planets = [];
+  const heroFams = Object.keys(PLANET_TYPES);
+  for (const fam of heroFams) {
+    const def = PLANET_TYPES[fam];
+    const orbit = HERO_ORBITS[fam];
+    const angle = rng() * Math.PI * 2;
+    const x = Math.cos(angle) * orbit;
+    const y = Math.sin(angle) * orbit;
+    const lightAngle = Math.atan2(-y, -x);
+    planets.push({
+      key: fam, fam, hero: true, name: def.name, orbit, angle, x, y,
+      radius: def.radius, colors: def.colors, lightAngle,
+      paint: HERO_PAINT[fam], drawScale: HERO_DRAW_SCALE[fam], variant: 0,
+      sprite: paintPlanetSprite(fam, def, lightAngle, visualRng),
+    });
+  }
+  // Generated-world quotas per family (family total minus its hero).
+  const genQuota = {};
+  for (const fam of FAMILY_KEYS) {
+    genQuota[fam] = WORLD_FAMILIES[fam].worlds - (PLANET_TYPES[fam] ? 1 : 0);
+  }
+  // The deal: a shuffled list of family keys, one entry per generated
+  // world, so family totals come out exact in every system.
+  const deal = [];
+  for (const fam of FAMILY_KEYS) for (let i = 0; i < genQuota[fam]; i++) deal.push(fam);
+  const dealShuffled = shuffle(rng, deal);
+  let dealIdx = 0;
+  const heroZones = new Set(heroFams.map((f) => ZONES.indexOf(zoneByOrbit(HERO_ORBITS[f]))));
+  const epithetUse = {};
+  for (let zi = 0; zi < ZONES.length; zi++) {
+    const zone = ZONES[zi];
+    const slots = 8 - (heroZones.has(zi) ? 1 : 0);
+    for (let s = 0; s < slots; s++) {
+      // Zone 0 hugs the star: only small families fit there.
+      let fam = null;
+      for (let scan = dealIdx; scan < dealShuffled.length; scan++) {
+        const cand = dealShuffled[scan];
+        if (zi === 0 && !['ash', 'umbral', 'crystal', 'ice'].includes(cand)) continue;
+        fam = cand;
+        dealShuffled[scan] = dealShuffled[dealIdx];
+        dealShuffled[dealIdx] = cand;
+        break;
+      }
+      if (fam === null) fam = dealShuffled[dealIdx];
+      dealIdx++;
+      const fdef = WORLD_FAMILIES[fam];
+      let radius = range(rng, fdef.radius[0], fdef.radius[1]);
+      if (zi === 0) radius = Math.min(radius, 58);
+      const orbitLo = Math.max(zone.r0 + radius + 42, 292 + radius);
+      const orbitHi = Math.min(zone.r1 - radius - (zi === 0 ? 6 : 14), WORLD_RADIUS - radius - 26);
+      let placed = null;
+      for (let tries = 0; tries < 300 && !placed; tries++) {
+        const relax = tries > 200 ? 30 : 80;
+        const orbit = orbitLo >= orbitHi ? (orbitLo + orbitHi) / 2 : range(rng, orbitLo, orbitHi);
+        const angle = rng() * Math.PI * 2;
+        const x = Math.cos(angle) * orbit;
+        const y = Math.sin(angle) * orbit;
+        if (Math.hypot(x - gate.x, y - gate.y) < radius + gate.radius + 60) continue;
+        let ok = true;
+        for (const p of planets) {
+          if (Math.hypot(x - p.x, y - p.y) < radius + p.radius + relax) { ok = false; break; }
+        }
+        if (ok) placed = { orbit, angle, x, y };
+      }
+      if (!placed) {
+        const orbit = Math.max(orbitLo, Math.min(orbitHi, (zone.r0 + zone.r1) / 2));
+        const angle = rng() * Math.PI * 2;
+        placed = { orbit, angle, x: Math.cos(angle) * orbit, y: Math.sin(angle) * orbit };
+      }
+      const n = (epithetUse[fam] = (epithetUse[fam] || 0) + 1);
+      const epithet = fdef.epithets[(n - 1) % fdef.epithets.length];
+      const name = epithet + ' ' + fdef.noun;
+      const lightAngle = Math.atan2(-placed.y, -placed.x);
+      // Seeded variation: palette shading, an occasional ring, moons.
+      const shadeF = range(rng, 0.84, 1.16);
+      const colors = fdef.colors.map((c) => shade(c, shadeF));
+      if (rng() < 0.3) colors.push(colors[1]);
+      const variant = Math.floor(rng() * 3);
+      const hasRing = fam === 'ringed' || rng() < 0.13;
+      const moons = rng() < 0.4 ? (rng() < 0.3 ? 2 : 1) : 0;
+      planets.push({
+        key: fam + '-' + n, fam, hero: false, name, orbit: placed.orbit, angle: placed.angle,
+        x: placed.x, y: placed.y, radius: Math.round(radius), colors, lightAngle,
+        paint: null, drawScale: 2.7, variant,
+        sprite: paintVariantSprite(fam, { colors, radius: Math.round(radius), ring: hasRing, moons }, lightAngle, visualRng),
+      });
+    }
+  }
+
+  // --- materials: every family's catalogue dealt across its worlds,
+  // hero first — each of the 110 entries lands on exactly one world.
+  const byFam = {};
+  for (const p of planets) (byFam[p.fam] = byFam[p.fam] || []).push(p);
+  for (const fam of FAMILY_KEYS) {
+    const worlds = byFam[fam] || [];
+    const mats = familyMaterials(fam);
+    worlds.forEach((p, wi) => { p.mats = []; });
+    mats.forEach((m, mi) => {
+      const p = worlds[mi % worlds.length];
+      if (p) p.mats.push({ ...m, left: m.stock });
+    });
+    for (const p of worlds) {
+      p.matStock = p.mats.reduce((a, m) => a + m.stock, 0);
+      p.matLeft = p.matStock;
+      p.matName = p.mats.length ? p.mats[0].name : '—';
+      p.matValue = p.mats.length ? p.mats[0].value : 0;
+    }
+  }
+  star.sprite = paintStarSprite(star.radius, visualRng);
+
+  // --- signals: 70, dealt seven to a zone from the shuffled plan.
+  const planList = [];
+  for (const plan of SIGNAL_PLAN) for (let i = 0; i < plan.count; i++) planList.push(plan.type);
+  const planShuffled = shuffle(rng, planList);
   const signals = [];
   let id = 0;
-  for (const plan of SIGNAL_PLAN) {
-    for (let n = 0; n < plan.count; n++) {
-      const pos = placeSignal(rng, planets, signals, plan.type);
+  for (let zi = 0; zi < ZONES.length; zi++) {
+    for (let s = 0; s < 7; s++) {
+      const type = planShuffled[zi * 7 + s];
+      const pos = placeSignal(rng, planets, signals, ZONES[zi]);
       signals.push({
-        id: id++, type: plan.type, x: pos.x, y: pos.y,
+        id: id++, type, x: pos.x, y: pos.y,
         zone: zoneOf(pos.x, pos.y),
         identified: false, done: false, swallowed: false,
         revealedAt: 0,
@@ -95,11 +325,11 @@ export function generateSystem(seedString) {
     }
   }
 
-  // --- asteroid belt: drifting rocks across the Drift zone.
+  // --- asteroid belt: drifting rocks across the middle zones.
   const asteroids = [];
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < 96; i++) {
     const a = rng() * Math.PI * 2;
-    const r = range(rng, 1450, 2580);
+    const r = range(rng, 900, 3900);
     asteroids.push({
       x: Math.cos(a) * r, y: Math.sin(a) * r,
       radius: range(rng, 8, 26),
@@ -126,7 +356,7 @@ export function generateSystem(seedString) {
   // --- nebulae: soft colour clouds that fill the dark between stars.
   const nebulae = [];
   const nebCols = ['45,212,191', '99,102,241', '192,132,252', '255,122,89', '56,189,248', '245,185,66'];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 9; i++) {
     const a = rng() * Math.PI * 2;
     const r = range(rng, 600, 3800);
     nebulae.push({
@@ -140,29 +370,53 @@ export function generateSystem(seedString) {
   return { seedString, rng, star, planets, gate, signals, asteroids, stars, nebulae };
 }
 
-function placeSignal(rng, planets, signals, type) {
-  for (let tries = 0; tries < 400; tries++) {
-    // Richer finds live further out: ice and data cores skew outward too.
-    const zoneRoll = rng();
-    const r = zoneRoll < 0.22 ? range(rng, 520, 1350)
-      : zoneRoll < 0.62 ? range(rng, 1450, 2550)
-      : range(rng, 2650, 3950);
+function placeSignal(rng, planets, signals, zone) {
+  for (let tries = 0; tries < 500; tries++) {
+    const relax = tries > 350 ? 0.75 : 1;
+    const r = range(rng, Math.max(zone.r0 + 60, 305), zone.r1 - 30);
     const a = rng() * Math.PI * 2;
     const x = Math.cos(a) * r;
     const y = Math.sin(a) * r;
-    if (Math.hypot(x, y) < 480) continue; // keep clear of the star
+    if (Math.hypot(x, y) < 300) continue; // keep clear of the star
     let ok = true;
     for (const p of planets) {
-      if (Math.hypot(x - p.x, y - p.y) < p.radius + 150) { ok = false; break; }
+      if (Math.hypot(x - p.x, y - p.y) < (p.radius + 130) * relax) { ok = false; break; }
     }
     if (!ok) continue;
     for (const s of signals) {
-      if (Math.hypot(x - s.x, y - s.y) < 280) { ok = false; break; }
+      if (Math.hypot(x - s.x, y - s.y) < 200 * relax) { ok = false; break; }
     }
     if (!ok) continue;
     return { x, y };
   }
-  return { x: range(rng, -3000, 3000), y: range(rng, -3000, 3000) };
+  // Last resort: a sparse ring in the zone, checked only against worlds.
+  for (let k = 0; k < 40; k++) {
+    const a = (k / 40) * Math.PI * 2;
+    const r = (zone.r0 + zone.r1) / 2;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    let ok = true;
+    for (const p of planets) {
+      if (Math.hypot(x - p.x, y - p.y) < p.radius + 90) { ok = false; break; }
+    }
+    if (ok) return { x, y };
+  }
+  return { x: zone.r0 + 100, y: 0 };
+}
+
+// A short truthful summary of what a world's ground still holds, for
+// one-line quotes (flight callouts, chips): the primary material and
+// its count, plus how many more kinds lie there.
+export function matSummary(p) {
+  if (!p.mats || p.matLeft <= 0) return null;
+  const live = p.mats.filter((m) => m.left > 0);
+  if (!live.length) return null;
+  const first = live[0];
+  return {
+    text: first.name + ' ×' + first.left + (live.length > 1 ? ' · +' + (live.length - 1) + ' MORE' : ''),
+    first,
+    kinds: live.length,
+  };
 }
 
 // ---- painterly sprites ----------------------------------------------------
@@ -402,6 +656,220 @@ function paintPlanetSprite(key, def, lightAngle, rng) {
   }
   rimLight(ctx, cx, cy, r, lightAngle);
   return { canvas: cv, pad };
+}
+
+// Generated worlds: the family's painter recipe with this world's own
+// seeded variation — palette already shaded by the caller, rings and
+// moons already rolled. Seven generic painters, one per family style.
+function paintVariantSprite(fam, def, lightAngle, rng) {
+  const r = def.radius;
+  const style = WORLD_FAMILIES[fam].style;
+  const pad = Math.ceil(r * (def.ring ? 0.85 : 0.42)) + 10;
+  const size = (r + pad) * 2;
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d');
+  const cx = pad + r;
+  const cy = pad + r;
+  const c = def.colors;
+  const col = (i) => c[i % c.length];
+
+  if (def.ring) drawRingVariant(ctx, cx, cy, r, rng, true, c);
+  withClip(ctx, r, pad, () => {
+    if (style === 'bands') {
+      const bands = [col(0), col(1), col(3), col(2), col(0), col(4), col(1), col(3)];
+      const bh = (r * 2) / bands.length;
+      bands.forEach((cc, i) => {
+        ctx.fillStyle = cc;
+        ctx.beginPath();
+        const y0 = cy - r + i * bh;
+        ctx.moveTo(cx - r, y0);
+        for (let x = -r; x <= r; x += 8) ctx.lineTo(cx + x, y0 + Math.sin(x * 0.02 + i * 1.7 + rng() * 0.4) * 4);
+        ctx.lineTo(cx + r, y0 + bh);
+        ctx.lineTo(cx - r, y0 + bh);
+        ctx.closePath();
+        ctx.fill();
+      });
+      if (rng() < 0.7) {
+        ctx.fillStyle = col(4);
+        ctx.beginPath();
+        ctx.ellipse(cx + r * range(rng, -0.4, 0.4), cy + r * range(rng, -0.3, 0.35), r * 0.26, r * 0.14, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,240,220,0.4)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      speckle(ctx, rng, cx, cy, r, 380, 0.10, '#ffffff', '#20242c');
+    } else if (style === 'mottle') {
+      const g = ctx.createRadialGradient(cx - r * 0.25, cy - r * 0.3, r * 0.1, cx, cy, r);
+      g.addColorStop(0, col(2)); g.addColorStop(0.55, col(0)); g.addColorStop(1, col(3));
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      for (let i = 0; i < 16; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = Math.sqrt(rng()) * r * 0.8;
+        ctx.fillStyle = rng() < 0.5 ? 'rgba(8,10,20,0.35)' : 'rgba(235,240,255,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, range(rng, 8, 30), range(rng, 6, 18), rng() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      speckle(ctx, rng, cx, cy, r, 260, 0.12, '#ffffff', '#101018');
+    } else if (style === 'cracks') {
+      ctx.fillStyle = col(0);
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.fillStyle = col(1);
+      for (let i = 0; i < 12; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = Math.sqrt(rng()) * r * 0.75;
+        ctx.beginPath();
+        ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, range(rng, 12, 34), range(rng, 8, 22), rng() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.save();
+      ctx.shadowColor = col(2);
+      ctx.shadowBlur = 13;
+      ctx.strokeStyle = col(3);
+      for (let i = 0; i < 10; i++) {
+        ctx.lineWidth = 1.5 + rng() * 2.5;
+        ctx.beginPath();
+        let x = cx + range(rng, -r, r) * 0.8;
+        let y = cy + range(rng, -r, r) * 0.8;
+        ctx.moveTo(x, y);
+        for (let s = 0; s < 5; s++) { x += range(rng, -26, 26); y += range(rng, -26, 26); ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+      ctx.restore();
+      speckle(ctx, rng, cx, cy, r, 200, 0.18, col(2), '#0a0505');
+    } else if (style === 'frost') {
+      const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+      g.addColorStop(0, col(3)); g.addColorStop(0.55, col(0)); g.addColorStop(1, col(2));
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.strokeStyle = 'rgba(30,90,140,0.6)';
+      for (let i = 0; i < 9; i++) {
+        ctx.lineWidth = 1 + rng() * 2;
+        ctx.beginPath();
+        let x = cx + range(rng, -r, r) * 0.7;
+        let y = cy - r;
+        ctx.moveTo(x, y);
+        while (y < cy + r) { x += range(rng, -14, 14); y += range(rng, 12, 30); ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+      speckle(ctx, rng, cx, cy, r, 220, 0.14, '#ffffff', '#2c5a78');
+    } else if (style === 'swirl') {
+      const g = ctx.createRadialGradient(cx - r * 0.25, cy - r * 0.3, r * 0.1, cx, cy, r);
+      g.addColorStop(0, col(3)); g.addColorStop(0.5, col(0)); g.addColorStop(1, col(4));
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.strokeStyle = 'rgba(230,248,255,0.4)';
+      for (let i = 0; i < 6; i++) {
+        ctx.lineWidth = 2.5 + rng() * 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * (0.25 + i * 0.12), rng() * 3, rng() * 3 + 2.4);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      for (let i = 0; i < 7; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = Math.sqrt(rng()) * r * 0.7;
+        ctx.beginPath();
+        ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, range(rng, 10, 26), range(rng, 4, 9), rng() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      speckle(ctx, rng, cx, cy, r, 240, 0.10, '#ffffff', '#0c2438');
+    } else if (style === 'shards') {
+      const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+      g.addColorStop(0, col(3)); g.addColorStop(0.55, col(0)); g.addColorStop(1, col(4));
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      for (let i = 0; i < 12; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = Math.sqrt(rng()) * r * 0.75;
+        const x = cx + Math.cos(a) * d;
+        const y = cy + Math.sin(a) * d;
+        const s = range(rng, 8, 26);
+        ctx.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.30)' : 'rgba(20,8,44,0.35)';
+        ctx.beginPath();
+        ctx.moveTo(x, y - s);
+        ctx.lineTo(x + s * 0.6, y + s * 0.5);
+        ctx.lineTo(x - s * 0.6, y + s * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      speckle(ctx, rng, cx, cy, r, 200, 0.12, '#ffffff', '#180c30');
+    } else {
+      // speckle: gradient ground, craters, dune strokes, grain.
+      const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+      g.addColorStop(0, col(2)); g.addColorStop(0.5, col(0)); g.addColorStop(1, col(1));
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.strokeStyle = 'rgba(20,12,8,0.3)';
+      for (let i = 0; i < 6; i++) {
+        ctx.lineWidth = 3 + rng() * 5;
+        ctx.beginPath();
+        const y0 = cy - r + (i + 0.5) * (r * 2 / 6);
+        ctx.moveTo(cx - r, y0);
+        for (let x = -r; x <= r; x += 10) ctx.lineTo(cx + x, y0 + Math.sin(x * 0.015 + i * 2.1) * 5);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 13; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = Math.sqrt(rng()) * r * 0.82;
+        ctx.fillStyle = 'rgba(16,10,8,0.35)';
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2.5 + rng() * 6.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      speckle(ctx, rng, cx, cy, r, 320, 0.12, '#ffffff', '#181008');
+    }
+    lightShade(ctx, cx, cy, r, lightAngle, style !== 'cracks');
+  });
+  if (def.ring) drawRingVariant(ctx, cx, cy, r, rng, false, c);
+  // Moons: small grey companions riding outside the limb.
+  for (let i = 0; i < def.moons; i++) {
+    const ma = lightAngle + 2.2 + i * 1.1;
+    const md = r * (1.45 + i * 0.3);
+    const mx = cx + Math.cos(ma) * md;
+    const my = cy + Math.sin(ma) * md * 0.8;
+    const mr = r * (0.14 - i * 0.03);
+    const mg = ctx.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, mr * 0.1, mx, my, mr);
+    mg.addColorStop(0, '#d8d4cc');
+    mg.addColorStop(1, '#55504a');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  rimLight(ctx, cx, cy, r, lightAngle);
+  return { canvas: cv, pad };
+}
+
+function drawRingVariant(ctx, cx, cy, r, rng, back, colors) {
+  const tilt = -0.42 + (rng() - 0.5) * 0.3;
+  const rx = r * 1.62;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(tilt);
+  const g = ctx.createLinearGradient(-rx, 0, rx, 0);
+  g.addColorStop(0, 'rgba(215,225,235,0.10)');
+  g.addColorStop(0.35, 'rgba(235,242,248,0.65)');
+  g.addColorStop(0.6, 'rgba(165,180,195,0.45)');
+  g.addColorStop(1, 'rgba(215,225,235,0.12)');
+  ctx.strokeStyle = g;
+  ctx.lineWidth = r * 0.24;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx, rx * 0.24, 0, back ? Math.PI : 0, back ? Math.PI * 2 : Math.PI);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(245,248,255,0.7)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx + r * 0.1, (rx + r * 0.1) * 0.24, 0, back ? Math.PI : 0, back ? Math.PI * 2 : Math.PI);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawRing(ctx, cx, cy, r, rng, back) {
