@@ -6,6 +6,7 @@
 import { ready as assetsReady } from './assets.js';
 import { createSurface } from './surface.js';
 import { matSummary } from './map.js';
+import { remember } from './memory.js';
 
 // Mark staged surface nodes as already gathered, truthfully: each
 // node's own material stock falls, the cargo and the haul record the
@@ -186,6 +187,14 @@ export function setupShot(name, state) {
     state.found.add('derelict');
     state.found.add('dataCore');
     state.found.add('deepCore');
+    // Her past, honestly carried: a pod rescue earlier in this run.
+    // Its log line sits above the visible window (the panel shows the
+    // last four, unchanged), the survivor is aboard for the record,
+    // and the memory rides the THE MOTH REMEMBERS panel in frame.
+    state.survivor = true;
+    state.found.add('pod');
+    state.addLog('ESCAPE POD — SURVIVOR RESCUED, DATA +150', 'good', 'pod');
+    remember(state, 'THE POD — SHE CAME ABOARD');
     logFinds(state, [
       ['ICE COMET — FUEL +40', 'good', 'ice'],
       ['DERELICT HAULER — SALVAGE', 'good', 'derelict'],
@@ -224,10 +233,17 @@ export function setupShot(name, state) {
     state.found.add('ice');
     state.found.add('derelict');
     state.found.add('dataCore');
+    // A discovery that changed the next move, drawn on the map itself:
+    // this run holds the STORM CHART, so the chart marks the SAFE LANE
+    // corridor to the Gate (hud.js draws it only while the upgrade is
+    // held) — the route decision the find bought, visible in frame.
+    state.upgrades.stormChart = true;
+    state.found.add('stormChart');
     logFinds(state, [
       ['ICE COMET — FUEL +40', 'good', 'ice'],
       ['DERELICT HAULER — SALVAGE', 'good', 'derelict'],
       ['ANOMALY — DATA CORE', 'good', 'dataCore'],
+      ['STORM CHART — SAFE LANE MARKED', 'good', 'stormChart'],
     ]);
     finish('chart', state);
   } else if (name === 'scan') {
@@ -274,6 +290,9 @@ export function setupShot(name, state) {
     surf.revL = behind.length ? Math.min(0, ...behind.map((n) => n.x)) - 10 : -60;
     surf.revR = surf.x - 30;
     takeBehind(state, lava, behind);
+    // This run's first ground is the lava world under her wheels —
+    // the memory panel rides the flight furniture in this frame too.
+    remember(state, 'FIRST GROUND — LAVA WORLD');
     state.input.right = true; // she is driving when the shutter opens
     state.found.add('ice');
     state.found.add('dataCore');
@@ -293,6 +312,10 @@ export function setupShot(name, state) {
     state.hull = 88;
     state.data = 1900;
     state.survivor = true;
+    // The run's memories, in the order its own record tells them:
+    // first ground on the lava world, then the pod she brought home.
+    remember(state, 'FIRST GROUND — LAVA WORLD');
+    remember(state, 'THE POD — SHE CAME ABOARD');
     // A landing happened on this run: 3 MAGMA GLASS dug out of the
     // lava world (its ground truthfully shows the rest of its stock
     // left), worth 60 of the final score — the record below tells it

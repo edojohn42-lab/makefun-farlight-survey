@@ -21,6 +21,7 @@
 
 import { mulberry32, hashSeed, range } from './rng.js';
 import { LANDING, takeOff } from './landing.js';
+import { remember } from './memory.js';
 
 export const SURFACE = {
   extent: 2500,       // metres of ground each way from the beacon
@@ -252,6 +253,7 @@ function collectNode(state, node) {
   state.cargoUnits += 1;
   state.cargoValue += node.value;
   state.audio.discovery('cargo');
+  if (p.matLeft <= 0) remember(state, 'STRIPPED — ' + p.name);
 }
 
 // One frame on the surface: drive with A/D, gather at a node with E,
@@ -1022,9 +1024,25 @@ function paintRoverBody() {
     ctx.fillRect(-60 + rng() * 112, -54 + rng() * 34, 1.5, 1.5);
   }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(255,220,180,0.65)';
+  // Rim light on the hull's edge (v4): a soft warm halo pass under the
+  // bright core stroke, and a specular streak along the deck where the
+  // locked light rakes her.
+  ctx.strokeStyle = 'rgba(255,190,110,0.28)';
+  ctx.lineWidth = 3.6;
+  ctx.stroke(hull);
+  ctx.strokeStyle = 'rgba(255,226,180,0.85)';
   ctx.lineWidth = 1.4;
   ctx.stroke(hull);
+  const deck = ctx.createLinearGradient(-56, 0, 46, 0);
+  deck.addColorStop(0, 'rgba(255,240,205,0)');
+  deck.addColorStop(0.55, 'rgba(255,240,205,0.55)');
+  deck.addColorStop(1, 'rgba(255,240,205,0)');
+  ctx.strokeStyle = deck;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-54, -54.4);
+  ctx.quadraticCurveTo(0, -58.6, 43, -48.6);
+  ctx.stroke();
 
   // Sensor mast, rising behind the cabin: dark strut, a brace, her
   // scanner ring shrunk to its head, a small dish beside it.

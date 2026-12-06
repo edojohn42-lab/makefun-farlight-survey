@@ -4,6 +4,7 @@
 // the win/lose grade screen. All drawn in canvas, one look, no DOM.
 
 import { DISCOVERY_TYPES, DISCOVERY_ORDER, drawSignalIcon, CHOICES } from './discoveries.js';
+import { memoryLine } from './memory.js';
 import { LANDING } from './landing.js';
 import { SURFACES, SURFACE } from './surface.js';
 import { gateTimerText, STORM, stormFaceOffset } from './storm.js';
@@ -498,6 +499,35 @@ export function renderSurveyLog(ctx, state, W, H) {
     ctx.fillText('No finds yet. Hold SPACE to scan,', x + 14, cy);
     ctx.fillText('then fly to what answers.', x + 14, cy + 16);
   }
+  // THE MOTH REMEMBERS (memory.js): the run's choices, first ground
+  // and stripped worlds, kept under the log — the panel the choice
+  // card's footer promises. Height follows the facts aboard.
+  const mem = state.memory || [];
+  const shown = mem.slice(-2);
+  const my = y + h + 8;
+  const mh = 36 + Math.max(1, shown.length) * 16;
+  panel(ctx, x, my, w, mh, 10);
+  ctx.fillStyle = GOLD;
+  ctx.font = '800 12px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('THE MOTH REMEMBERS', x + 14, my + 21);
+  ctx.fillStyle = DIM;
+  ctx.font = '600 10.5px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(mem.length + (mem.length === 1 ? ' MEMORY' : ' MEMORIES'), x + w - 12, my + 21);
+  ctx.textAlign = 'left';
+  if (shown.length === 0) {
+    ctx.fillStyle = DIM;
+    ctx.font = '600 11.5px system-ui, sans-serif';
+    ctx.fillText('NOTHING — YET. CHOICES WILL LIVE HERE.', x + 14, my + 41);
+  } else {
+    shown.forEach((m, i) => {
+      ctx.fillStyle = i === shown.length - 1 ? INK : DIM;
+      ctx.font = '700 11.5px system-ui, sans-serif';
+      const line = wrapText(ctx, m, w - 28, 1)[0] || m;
+      ctx.fillText(line, x + 14, my + 41 + i * 16);
+    });
+  }
 }
 
 // Bottom-left mini chart: the whole system as a strip, "THE FARLIGHT REACH".
@@ -596,7 +626,7 @@ export function renderDiscoveryBar(ctx, state, W, H) {
   const ledgerW = 252;
   panel(ctx, x, y, w, 60, 10);
   const cellsW = w - ledgerW - 12;
-  const perRow = 20;
+  const perRow = 22;
   const cell = cellsW / perRow;
   DISCOVERY_ORDER.forEach((key, i) => {
     const row = Math.floor(i / perRow);
@@ -737,7 +767,7 @@ export function renderTitle(ctx, state, view) {
   });
   ctx.fillStyle = DIM;
   ctx.font = '600 13.5px system-ui, sans-serif';
-  ctx.fillText('Forty kinds of find wait in the Reach. Every one changes your next move.', W / 2, hy + 132);
+  ctx.fillText('Forty-four kinds of find wait in the Reach. Every one changes your next move.', W / 2, hy + 132);
   // Launch prompt, pulsing.
   const pulse = 0.65 + Math.sin(state.time * 3) * 0.35;
   ctx.fillStyle = `rgba(255,233,168,${pulse})`;
@@ -751,7 +781,7 @@ export function renderTitle(ctx, state, view) {
   // The presented version, small in the footer.
   ctx.fillStyle = DIM;
   ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillText('FARLIGHT SURVEY v3', W / 2, H - 14);
+  ctx.fillText('FARLIGHT SURVEY v4', W / 2, H - 14);
   ctx.restore();
 }
 
@@ -807,6 +837,10 @@ const CHART_LINES = {
   mirrorSail: 'DATA +95 · A REFLECTION',
   fuelBloom: 'FUEL +35 · DATA +45',
   darkComet: 'FUEL +50 · DATA +80',
+  pilgrimShip: 'DATA +110 · HULL +10',
+  silentBell: 'DATA +150 · IT RINGS IN THE LOG',
+  sunkenCrown: 'DATA +170 · FOR NO HEAD',
+  glassGarden: 'DATA +120 · FUEL +10',
 };
 
 // Prose only — what a world feels like. No mechanics are claimed here;
@@ -2157,7 +2191,7 @@ export function renderChoice(ctx, state, view) {
   ctx.fillStyle = 'rgba(3,7,14,0.72)';
   ctx.fillRect(0, 0, W, H);
   const w = 660;
-  const h = 420;
+  const h = 448;
   const x = (W - w) / 2;
   const y = (H - h) / 2;
   panel(ctx, x, y, w, h, 14);
@@ -2198,6 +2232,12 @@ export function renderChoice(ctx, state, view) {
       ctx.fillText(fx, x + 66, oy + 62 + j * 14);
     });
   });
+  // The promise the memory system keeps (memory.js): this choice is
+  // written into the run and read back at the Gate.
+  ctx.fillStyle = GOLD;
+  ctx.font = '800 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('THE MOTH WILL REMEMBER THIS CHOICE', W / 2, y + h - 16);
   ctx.restore();
 }
 
@@ -2248,7 +2288,13 @@ function drawLaurel(ctx, cx, cy, r, mirror) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(mirror, 1);
-  ctx.strokeStyle = 'rgba(245,185,66,0.75)';
+  // The branch: a soft gold halo pass under a bright core stroke.
+  ctx.strokeStyle = 'rgba(245,185,66,0.22)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 7, Math.PI * 0.62, Math.PI * 1.38);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(245,185,66,0.85)';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.arc(0, 0, r - 7, Math.PI * 0.62, Math.PI * 1.38);
@@ -2261,12 +2307,22 @@ function drawLaurel(ctx, cx, cy, r, mirror) {
     ctx.translate(lx, ly);
     ctx.rotate(a - Math.PI * 0.32);
     const lg = ctx.createLinearGradient(0, -13, 0, 13);
-    lg.addColorStop(0, '#ffe9a8');
+    lg.addColorStop(0, '#fff3c4');
+    lg.addColorStop(0.55, '#f5b942');
     lg.addColorStop(1, '#c78d16');
     ctx.fillStyle = lg;
+    ctx.shadowColor = 'rgba(245,185,66,0.55)';
+    ctx.shadowBlur = 7;
     ctx.beginPath();
     ctx.ellipse(0, 0, 6.5, 14, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.shadowBlur = 0;
+    // Rim light on the leaf's lit edge, the locked light from above.
+    ctx.strokeStyle = 'rgba(255,246,207,0.8)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6.5, 14, 0, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
     ctx.restore();
   }
   ctx.restore();
@@ -2419,6 +2475,14 @@ export function renderResult(ctx, state, view) {
   ctx.fillStyle = INK;
   ctx.font = 'italic 600 16.5px system-ui, sans-serif';
   ctx.fillText(resultFlavor(state, res), W / 2, by + bh + 28);
+  // THE MOTH REMEMBERS (memory.js): the choices this run actually
+  // made, read back at the Gate under its flavour line.
+  const memLine = memoryLine(state);
+  const memText = memLine ? 'THE MOTH REMEMBERS — ' + memLine : 'THE MOTH REMEMBERS NOTHING — A CLEAN, FORGETTING RUN';
+  ctx.fillStyle = 'rgba(245,185,66,0.85)';
+  ctx.font = '700 12.5px system-ui, sans-serif';
+  if (ctx.measureText(memText).width > W - 90) ctx.font = '700 10.5px system-ui, sans-serif';
+  ctx.fillText(memText, W / 2, by + bh + 52);
 
   // ---- grade: giant gold, laurels, a flare rule (win only) -----------------
   let cursorY;
@@ -2448,7 +2512,7 @@ export function renderResult(ctx, state, view) {
     ctx.fillRect(W / 2 - 330, gy + 16, 660, 2.5);
     cursorY = gy + 34;
   } else {
-    cursorY = by + bh + 52;
+    cursorY = by + bh + 76;
   }
 
   // ---- stat strip: five real numbers ---------------------------------------

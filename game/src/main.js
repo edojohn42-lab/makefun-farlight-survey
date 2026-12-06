@@ -64,6 +64,7 @@ function newRun(seedString) {
     upgrades: { ionLace: false, longEye: false, stormChart: false },
     survivor: false,
     artifactTaken: false,
+    memory: [],
     log: [],
     choice: null,
     result: null,
@@ -485,7 +486,7 @@ function hudObstacles() {
     [8, 6, 230, 128],                    // FUEL / HULL panel
     [W / 2 - 350, 4, 700, 92],           // gate clock + mechanism banner
     [W - 240, 6, 226, 88],               // SURVEY DATA panel
-    [W - 276, 96, 262, 240],             // SURVEY LOG panel (full height)
+    [W - 276, 96, 262, 318],             // SURVEY LOG panel + THE MOTH REMEMBERS below it
     [8, 132, 230, 316],                  // SHIP ACTIONS panel
     [8, 444, 230, 164],                  // SELECTED TARGET card
     [8, H - 156, 328, 148],              // mini chart
@@ -814,6 +815,28 @@ function render() {
         ctx.stroke();
       }
       ctx.restore();
+      if (s.survivorWarned) {
+        // REMEMBERED DANGER: a rescued soul named this mine before it
+        // could wake — a red ward ring over its shroud (memory.js).
+        ctx.save();
+        ctx.strokeStyle = 'rgba(248,113,113,0.9)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 58 + Math.sin(state.time * 3 + s.id) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#f87171';
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y - 80);
+        ctx.lineTo(s.x + 11, s.y - 59);
+        ctx.lineTo(s.x - 11, s.y - 59);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#1a0505';
+        ctx.font = '800 14px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', s.x, s.y - 63);
+        ctx.restore();
+      }
     }
   }
 

@@ -10,6 +10,7 @@
 import { SHIP } from './ship.js';
 import { createSurface } from './surface.js';
 import { matSummary } from './map.js';
+import { remember } from './memory.js';
 
 export const LANDING = {
   maxSpeed: 55,      // approach speed at or under which she can set down
@@ -62,7 +63,10 @@ export function landOn(state, planet) {
   // the hull is rotated until that side points down the normal.
   ship.angle = Math.atan2(nx, -ny);
   state.landed = { planet, dug: 0, haulValue: 0, haul: [], surface: createSurface(state, planet) };
-  if (state.worldsLanded) state.worldsLanded.add(planet.key);
+  if (state.worldsLanded) {
+    if (state.worldsLanded.size === 0) remember(state, 'FIRST GROUND — ' + planet.name);
+    state.worldsLanded.add(planet.key);
+  }
   const summary = matSummary(planet);
   state.addLog(planet.name + ' — TOUCHDOWN · ' + (summary ? summary.text + ' IN THE GROUND' : 'BARREN GROUND'), 'good');
   state.audio.choice();

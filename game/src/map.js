@@ -5,7 +5,7 @@
 //
 // THE EXPANDED REACH (v3 content pass): ten named zones, 150 sites —
 // 80 worlds and 70 signals — 40 kinds of find, and a materials table of
-// 110 entries (22 bases x 5 grades) dealt across the 80 surfaces. The
+// 132 entries (22 bases x 6 grades) dealt across the 80 surfaces. The
 // seven painted hero worlds anchor the inner system exactly as before;
 // the other 73 worlds are generated from twelve planet families, each
 // painted per-object from its family's recipe with seeded variation —
@@ -75,7 +75,7 @@ export const WORLD_FAMILIES = {
 };
 export const FAMILY_KEYS = Object.keys(WORLD_FAMILIES);
 
-// ---- materials: 22 bases x 5 grades = 110 ----------------------------------
+// ---- materials: 22 bases x 6 grades = 132 ----------------------------------
 // What a world's ground holds, for a captain willing to set down and
 // gather: a named material, a finite stock, and the score one unit is
 // worth as cargo. The seven hero materials keep their exact legacy
@@ -113,9 +113,10 @@ export const MATERIAL_GRADES = [
   { key: 'polished', name: 'POLISHED', mult: 2, stockAdd: -2 },
   { key: 'pristine', name: 'PRISTINE', mult: 2.5, stockAdd: -2 },
   { key: 'hallowed', name: 'HALLOWED', mult: 3.5, stockAdd: -3 },
+  { key: 'sanctified', name: 'SANCTIFIED', mult: 4.5, stockAdd: -3 },
 ];
 
-// The full catalogue: 110 entries, fixed — every run deals all of them
+// The full catalogue: 132 entries, fixed — every run deals all of them
 // across its 80 worlds, so the table's totals are true of every system.
 export const MATERIALS = (() => {
   const out = [];
@@ -151,22 +152,24 @@ const HERO_ORBITS = { gas: 760, ringed: 1150, desert: 1540, ice: 1960, lava: 242
 const HERO_PAINT = { gas: 'planetGas', ringed: 'planetRinged', desert: 'planetDesert', ice: 'planetIce', lava: 'planetLava', toxic: 'planetToxic', ash: 'planetAsh' };
 const HERO_DRAW_SCALE = { gas: 2.08, ringed: 3.9, desert: 2.08, ice: 2.08, lava: 2.08, toxic: 2.08, ash: 2.08 };
 
-// How many of each find kind the system holds — 70 signals, 40 kinds.
+// How many of each find kind the system holds — 70 signals, 44 kinds.
 const SIGNAL_PLAN = [
-  { type: 'ice', count: 4 }, { type: 'dataCore', count: 5 }, { type: 'derelict', count: 3 },
+  { type: 'ice', count: 4 }, { type: 'dataCore', count: 5 }, { type: 'derelict', count: 2 },
   { type: 'ionLace', count: 1 }, { type: 'longEye', count: 1 }, { type: 'stormChart', count: 1 },
   { type: 'pod', count: 2 }, { type: 'artifact', count: 1 }, { type: 'mine', count: 3 },
-  { type: 'fuelDepot', count: 3 }, { type: 'naniteCache', count: 2 }, { type: 'aegisCell', count: 2 },
+  { type: 'fuelDepot', count: 2 }, { type: 'naniteCache', count: 2 }, { type: 'aegisCell', count: 2 },
   { type: 'starChart', count: 2 }, { type: 'deepCore', count: 2 }, { type: 'probeRelic', count: 2 },
   { type: 'deadBeacon', count: 2 }, { type: 'seedVault', count: 2 }, { type: 'solarSail', count: 1 },
   { type: 'cryoPod', count: 2 }, { type: 'ghostSignal', count: 2 }, { type: 'fleetWreck', count: 2 },
   { type: 'temple', count: 1 }, { type: 'cometTail', count: 2 }, { type: 'glacierShard', count: 2 },
-  { type: 'dataWreck', count: 2 }, { type: 'navBuoy', count: 2 }, { type: 'flareEcho', count: 1 },
+  { type: 'dataWreck', count: 1 }, { type: 'navBuoy', count: 1 }, { type: 'flareEcho', count: 1 },
   { type: 'heavyMine', count: 1 }, { type: 'ionBloom', count: 1 }, { type: 'laceFragment', count: 1 },
   { type: 'lensShard', count: 1 }, { type: 'tornChart', count: 1 }, { type: 'lifeboat', count: 1 },
   { type: 'idol', count: 1 }, { type: 'choirStone', count: 1 }, { type: 'voidWhale', count: 1 },
   { type: 'timeCapsule', count: 1 }, { type: 'mirrorSail', count: 1 }, { type: 'fuelBloom', count: 2 },
   { type: 'darkComet', count: 2 },
+  { type: 'pilgrimShip', count: 1 }, { type: 'silentBell', count: 1 }, { type: 'sunkenCrown', count: 1 },
+  { type: 'glassGarden', count: 1 },
 ];
 
 function shade(hex, f) {
@@ -286,7 +289,7 @@ export function generateSystem(seedString) {
   }
 
   // --- materials: every family's catalogue dealt across its worlds,
-  // hero first — each of the 110 entries lands on exactly one world.
+  // hero first — each of the 132 entries lands on exactly one world.
   const byFam = {};
   for (const p of planets) (byFam[p.fam] = byFam[p.fam] || []).push(p);
   for (const fam of FAMILY_KEYS) {
@@ -457,13 +460,25 @@ function lightShade(ctx, cx, cy, r, lightAngle, strong) {
   ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
 }
 
-// Warm rim on the lit edge, cool rim on the dark edge.
+// Warm rim on the lit edge, cool rim on the dark edge. v4 deepens the
+// lit side: an atmosphere halo floating just off the limb, a soft
+// underpass, then the bright core — one locked light, three passes.
 function rimLight(ctx, cx, cy, r, lightAngle) {
   ctx.save();
-  ctx.lineWidth = Math.max(2, r * 0.045);
-  ctx.strokeStyle = 'rgba(255,214,140,0.85)';
+  ctx.lineWidth = Math.max(4, r * 0.11);
+  ctx.strokeStyle = 'rgba(255,196,110,0.13)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + ctx.lineWidth / 2, lightAngle - 0.95, lightAngle + 0.95);
+  ctx.stroke();
+  ctx.lineWidth = Math.max(3.5, r * 0.075);
+  ctx.strokeStyle = 'rgba(255,190,100,0.35)';
   ctx.beginPath();
   ctx.arc(cx, cy, r - ctx.lineWidth / 2, lightAngle - 1.1, lightAngle + 1.1);
+  ctx.stroke();
+  ctx.lineWidth = Math.max(2, r * 0.045);
+  ctx.strokeStyle = 'rgba(255,222,150,0.95)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - ctx.lineWidth / 2, lightAngle - 1.05, lightAngle + 1.05);
   ctx.stroke();
   ctx.strokeStyle = 'rgba(120,200,255,0.28)';
   ctx.lineWidth = Math.max(1.5, r * 0.03);

@@ -1,4 +1,4 @@
-// discoveries.js — the forty finds of the Farlight Reach. No find is just
+// discoveries.js — the forty-four finds of the Farlight Reach. No find is just
 // "+points": each one changes the next decision (fuel extends the route,
 // an upgrade rewrites the economy, a choice rewrites the rest of the run),
 // and every find lands in the Survey Log with its numbers. The original
@@ -6,8 +6,11 @@
 // kinds in families — cores, caches, derelicts, survivors, artifacts,
 // anomalies — with the same honest one-line outcomes, plus two new
 // choice kinds (lifeboat, idol) and the Choir Temple's own bargain.
+// v4 adds four more kinds (a pilgrim ship, a silent bell, a sunken
+// crown, a glass garden) inside the same 70-signal deal.
 
 import { SIGNAL_SPRITES, drawSprite } from './assets.js';
+import { remember, survivorWarning } from './memory.js';
 
 export const DISCOVERY_TYPES = {
   ice: {
@@ -250,15 +253,40 @@ export const DISCOVERY_TYPES = {
     flavor: 'A comet with no tail and no shine — all of its wealth is inside.',
     data: 80, fuel: 50, verb: 'HARVEST DARK ICE',
   },
+  pilgrimShip: {
+    key: 'pilgrimShip', name: 'PILGRIM SHIP', short: 'PILGRIM', color: '#fcd34d', icon: 'hull',
+    answer: 'DATA +110 · HULL +10 — PILGRIM PLATES',
+    flavor: 'She flew toward the light on purpose, candles in the windows. Her plates are blessed and her log is scripture.',
+    data: 110, hull: 10, verb: 'BOARD PILGRIM',
+  },
+  silentBell: {
+    key: 'silentBell', name: 'SILENT BELL', short: 'BELL', color: '#c4b5fd', icon: 'orb',
+    answer: 'DATA +150 — IT RINGS IN THE LOG',
+    flavor: 'A bell that rings only in the ship\'s log. Nobody hears it. Everybody reads it.',
+    data: 150, verb: 'READ THE BELL',
+  },
+  sunkenCrown: {
+    key: 'sunkenCrown', name: 'SUNKEN CROWN', short: 'CROWN', color: '#fde047', icon: 'relic',
+    answer: 'DATA +170 — A CROWN FOR NO HEAD',
+    flavor: 'A crown in the dark, sized for no head the Hall has a name for. The Hall pays anyway.',
+    data: 170, verb: 'TAKE THE CROWN',
+  },
+  glassGarden: {
+    key: 'glassGarden', name: 'GLASS GARDEN', short: 'GARDEN', color: '#86efac', icon: 'bloom',
+    answer: 'DATA +120 · FUEL +10',
+    flavor: 'A garden grown in vacuum glass. It photosynthesises starlight and patience.',
+    data: 120, fuel: 10, verb: 'TEND THE GARDEN',
+  },
 };
 
-// The forty icons, in the order the bottom bar shows them: the original
+// The forty-four icons, in the order the bottom bar shows them: the original
 // nine first, then the expansion kinds.
 export const DISCOVERY_ORDER = ['ice', 'dataCore', 'derelict', 'ionLace', 'longEye', 'stormChart', 'pod', 'artifact', 'mine',
   'fuelDepot', 'naniteCache', 'aegisCell', 'starChart', 'deepCore', 'probeRelic', 'deadBeacon', 'seedVault', 'solarSail',
   'cryoPod', 'ghostSignal', 'fleetWreck', 'temple', 'cometTail', 'glacierShard', 'dataWreck', 'navBuoy', 'flareEcho',
   'heavyMine', 'ionBloom', 'laceFragment', 'lensShard', 'tornChart', 'lifeboat', 'idol', 'choirStone', 'voidWhale',
-  'timeCapsule', 'mirrorSail', 'fuelBloom', 'darkComet'];
+  'timeCapsule', 'mirrorSail', 'fuelBloom', 'darkComet',
+  'pilgrimShip', 'silentBell', 'sunkenCrown', 'glassGarden'];
 
 // The branched choices. Each option is a real trade, not a free pick,
 // and carries its consequences as a numbered list the choice card shows.
@@ -408,10 +436,12 @@ export function resolveChoice(state, index) {
       state.data += 150;
       state.fuel = Math.max(0, state.fuel - 12);
       state.survivor = true;
+      remember(state, signal.type === 'lifeboat' ? 'THE LIFEBOAT — TWO SOULS ABOARD' : 'THE POD — SHE CAME ABOARD');
       state.addLog(def.name + (signal.type === 'lifeboat' ? ' — TWO SOULS RESCUED, DATA +150' : ' — SURVIVOR RESCUED, DATA +150'), 'good', signal.type);
       state.audio.discovery('pod');
     } else {
       state.data += 20;
+      remember(state, signal.type === 'lifeboat' ? 'THE LIFEBOAT — LEFT ADRIFT' : 'THE POD — LEFT ADRIFT');
       state.addLog(def.name + ' — LEFT ADRIFT, DATA +20', 'warn', signal.type);
       state.audio.discovery('pod-left');
     }
@@ -420,10 +450,12 @@ export function resolveChoice(state, index) {
       state.data += 300;
       state.artifactTaken = true;
       state.storm.speedMult = 1.25; // the storm answers the hum
+      remember(state, signal.type === 'idol' ? 'THE IDOL — TAKEN ABOARD' : 'THE ARTIFACT — TAKEN, HUMMING');
       state.addLog(def.name + ' — TAKEN, DATA +300 · STORM QUICKENS', 'warn', signal.type);
       state.audio.discovery('artifact');
     } else {
       state.data += 60;
+      remember(state, signal.type === 'idol' ? 'THE IDOL — SEALED & LEFT' : 'THE ARTIFACT — SEALED & LEFT');
       state.addLog(def.name + ' — SEALED & LEFT, DATA +60', 'good', signal.type);
       state.audio.discovery('artifact-sealed');
     }
@@ -432,17 +464,22 @@ export function resolveChoice(state, index) {
       state.data += 260;
       state.templeCommuned = true;
       state.storm.speedMult = 1.15; // the storm hears the echo
+      remember(state, 'THE TEMPLE — THE CHORD TAKEN');
       state.addLog(def.name + ' — CHORD TAKEN, DATA +260 · STORM STIRS', 'warn', signal.type);
       state.audio.discovery('artifact');
     } else {
       state.data += 90;
+      remember(state, 'THE TEMPLE — A VERSE ONLY');
       state.addLog(def.name + ' — VERSE RECORDED, DATA +90', 'good', signal.type);
       state.audio.discovery('artifact-sealed');
     }
   }
 }
 
-// A mine arms itself if the ship blunders in unscanned.
+// A mine arms itself if the ship blunders in unscanned. A rescued
+// survivor remembers what mines do: inside 340 units she names the
+// danger before it can wake (memory.js), and the mine wears the
+// REMEMBERED DANGER marker from then on.
 export function mineProximity(state, signal) {
   const def = DISCOVERY_TYPES[signal.type];
   if (!def || !def.mine || signal.done || signal.swallowed) return;
@@ -451,6 +488,8 @@ export function mineProximity(state, signal) {
     applyDiscovery(state, signal); // detonates
   } else if (d < 210 && signal.identified) {
     signal.closeScanned = true;
+  } else if (d < 340 && survivorWarning(state, signal)) {
+    state.addLog('SURVIVOR\'S WARNING — A MINE SHE REMEMBERS, UNCHARTED AHEAD', 'warn', signal.type);
   }
 }
 
